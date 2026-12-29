@@ -1,0 +1,17 @@
+{
+  "name": "@undercut/sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic racing simulation core. No DOM, no wall clock, no Math.random.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@undercut/data": "workspace:*"
+  }
+}
