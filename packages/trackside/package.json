@@ -1,0 +1,26 @@
+{
+  "name": "@undercut/trackside",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Procedural venue builder: places and builds kerbs, run-off, barriers, grandstands and scenery from track data.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./three": "./src/three/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@undercut/data": "workspace:*",
+    "@undercut/sim": "workspace:*"
+  },
+  "peerDependencies": {
+    "three": "*"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "three": "^0.188.0"
+  }
+}

@@ -212,6 +212,9 @@ importers:
       '@undercut/sim':
         specifier: workspace:*
         version: link:../../packages/sim
+      '@undercut/trackside':
+        specifier: workspace:*
+        version: link:../../packages/trackside
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -263,6 +266,22 @@ importers:
       '@undercut/data':
         specifier: workspace:*
         version: link:../data
+
+  packages/trackside:
+    dependencies:
+      '@undercut/data':
+        specifier: workspace:*
+        version: link:../data
+      '@undercut/sim':
+        specifier: workspace:*
+        version: link:../sim
+    devDependencies:
+      '@types/three':
+        specifier: ^0.188.0
+        version: 0.188.0
+      three:
+        specifier: ^0.188.0
+        version: 0.188.0
 
 packages:
 
