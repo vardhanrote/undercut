@@ -1,3 +1,4 @@
+import type { Compound } from './tyres';
 import type { EnergyMode } from './energy';
 
 /**
@@ -91,6 +92,8 @@ export interface Controls {
   ersMode?: EnergyMode;
   /** Request overtake mode (granted within a second of the car ahead). */
   overtake?: boolean;
+  /** Box at the next pit entry for this compound. */
+  box?: Compound;
 }
 
 export const NO_INPUT: Controls = { throttle: 0, brake: 0, steer: 0 };

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Track } from '@undercut/sim';
+import { PIT_RAMP_M, type Track } from '@undercut/sim';
 import type { Board, Layout, Prop, Stand } from '../layout';
 import { GeometryBuilder, col, strip, trackPoint } from './geom';
 
@@ -137,8 +137,8 @@ function buildPits(t: Track, L: Layout, gb: GeometryBuilder, ground: GeometryBui
   const roof = col(S.roof);
   const accent = col(S.kerbRed);
   // Pit lane asphalt and its white line.
-  const from = t.indexAt(p.sFrom - 40);
-  const to = t.indexAt(p.sTo + 40);
+  const from = t.indexAt(p.laneFrom);
+  const to = t.indexAt(p.laneTo);
   strip(ground, t, { a: () => sg * (hw + 2.5), b: () => sg * p.offset, ha: () => -0.02, from, to, color: () => col(S.asphalt) });
   strip(ground, t, { a: () => sg * (hw + 6.2), b: () => sg * (hw + 6.5), ha: () => -0.01, from, to, color: () => col(S.line) });
   // Pit entry and exit: the lane peels away from the track edge, bounded by a solid white line.
@@ -147,7 +147,7 @@ function buildPits(t: Track, L: Layout, gb: GeometryBuilder, ground: GeometryBui
     const u = Math.min(1, Math.max(0, rising ? k : 1 - k));
     return u * u * (3 - 2 * u);
   };
-  const entryLen = Math.round(160 / t.step);
+  const entryLen = Math.round(PIT_RAMP_M / t.step);
   const entryFrom = t.wrap(from - entryLen);
   const exitTo = t.wrap(to + entryLen);
   const laneEdge = (i: number, startI: number, rising: boolean) => sg * (hw + 0.3 + 2.2 * blend(i, startI, entryLen, rising));

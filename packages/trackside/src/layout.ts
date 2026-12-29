@@ -1,4 +1,4 @@
-import { Rng, type Track } from '@undercut/sim';
+import { PIT_RAMP_M, Rng, boxAlong, pitLane, type Track } from '@undercut/sim';
 import { CenterlineField } from './field';
 import { BRANDS } from './brands';
 import { venueStyle, type TimeOfDay, type VenueStyle } from './style';
@@ -109,7 +109,8 @@ export interface Layout {
   boards: Board[];
   grandstands: Stand[];
   gantry: { s: number };
-  pitBuilding: Stand & { length: number };
+  /** Garages in front of the boxes; laneFrom/laneTo bound the pit wall (laneTo may pass the line). */
+  pitBuilding: Stand & { length: number; laneFrom: number; laneTo: number };
   marshalPosts: Prop[];
   floodlights: Prop[];
   trees: Tree[];
@@ -275,14 +276,11 @@ export function buildLayout(track: Track, opts: { quality: Quality; time?: TimeO
   }
 
   // --- Pit lane along the main straight, on the inside of the lap. ---
-  let area = 0;
-  for (let i = 0; i < n; i++) {
-    const j = t.wrap(i + 1);
-    area += t.x[i]! * t.y[j]! - t.x[j]! * t.y[i]!;
-  }
-  const pitSide: Side = area > 0 ? 'left' : 'right'; // counter-clockwise lap: inside is on the left
-  const pitFrom = t.length - 420;
-  const pitTo = t.length - 60;
+  // Same lane the sim drives cars through: it spans the line and is sized from the real pit loss.
+  const lane = pitLane(t);
+  const pitSide: Side = lane.side === 1 ? 'left' : 'right';
+  const pitFrom = lane.entry + PIT_RAMP_M;
+  const pitTo = lane.entry + lane.length - PIT_RAMP_M; // past the line: idx() wraps
   for (let s = pitFrom; s <= pitTo; s += t.step) {
     const i = idx(s);
     const p = sides[pitSide];
@@ -353,14 +351,18 @@ export function buildLayout(track: Track, opts: { quality: Quality; time?: TimeO
     if (grandstands.length >= 5) break;
   }
 
+  const boxFrom = lane.entry + lane.firstBox - 15;
+  const boxTo = lane.entry + boxAlong(lane, 9) + 15;
   const pitBuilding = {
-    sFrom: pitFrom + 40,
-    sTo: pitTo - 40,
+    laneFrom: pitFrom,
+    laneTo: pitTo,
+    sFrom: boxFrom,
+    sTo: boxTo,
     side: pitSide,
     offset: hw + 14,
     depth: 16,
     rows: 0,
-    length: pitTo - pitFrom - 80,
+    length: boxTo - boxFrom,
   };
 
   // --- Marshal posts and floodlights, behind the barrier where there is room. ---
