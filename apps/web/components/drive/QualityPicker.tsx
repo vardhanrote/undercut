@@ -42,7 +42,7 @@ function Segmented<T extends string>({
   );
 }
 
-/** Graphics preset and time-of-day switches, bottom right of the drive screen. */
+/** Graphics preset and time-of-day switches, under the minimap. */
 export function QualityPicker({
   setting,
   detected,
@@ -57,7 +57,7 @@ export function QualityPicker({
   onTimeChange: (t: TimeOfDay) => void;
 }) {
   return (
-    <div className="absolute bottom-5 right-4 flex flex-col items-end gap-2 md:right-6">
+    <div className="absolute right-4 top-[224px] flex flex-col items-end gap-2 md:right-6 md:top-[250px]">
       <Segmented label="Time" options={['day', 'golden', 'night'] as TimeOfDay[]} value={time} render={(t) => TIME_LABEL[t]} onChange={onTimeChange} />
       <Segmented
         label="Graphics"

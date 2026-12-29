@@ -12,4 +12,5 @@ Every asset or data file that ships with UNDERCUT and wasn't made for the projec
 
 - **Trackside brands** (`packages/trackside/src/brands.ts`: Quellar, Vantor Fuel, Nordhale, Halvard, Cirrex, Talvik, Aurelux): invented names and artwork, drawn procedurally. Not real companies.
 - **Venue geometry** (barriers, stands, pit building, gantry, trees): generated procedurally from the track data.
-- **Grey-box car**: primitives, placeholder until the Blender model.
+- **The car** (`apps/web/public/cars/car.glb`): an original single-seater modelled for UNDERCUT by the script `packages/car/blender/build_car.py` in Blender (free, GPL; the tool's licence does not apply to what it makes). Rebuild with `pnpm --filter @undercut/car build:model`.
+- **Teams, drivers and liveries** (`packages/data/src/teams.ts`): invented names and colour schemes. Not real teams or drivers.

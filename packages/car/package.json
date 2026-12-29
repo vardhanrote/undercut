@@ -1,0 +1,25 @@
+{
+  "name": "@undercut/car",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The UNDERCUT single-seater: Blender build script, GLB loading, liveries, levels of detail and animation.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build:model": "node blender/run.mjs"
+  },
+  "dependencies": {
+    "@undercut/data": "workspace:*",
+    "@undercut/sim": "workspace:*"
+  },
+  "peerDependencies": {
+    "three": "*"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "three": "^0.188.0"
+  }
+}

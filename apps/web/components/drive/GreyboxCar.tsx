@@ -8,7 +8,6 @@ export interface CarHandle {
   setWheels(steer: number, spin: number): void;
 }
 
-const BODY = '#e8002d';
 const CARBON = '#15151e';
 const TYRE = '#1a1a1f';
 
@@ -17,7 +16,7 @@ const TYRE = '#1a1a1f';
  * exposed wheels) built from primitives. Placeholder until the Blender model (week 3).
  * Local frame: +X forward, +Y up, +Z to the right. About 5.6 m long.
  */
-export const GreyboxCar = forwardRef<CarHandle>(function GreyboxCar(_, ref) {
+export const GreyboxCar = forwardRef<CarHandle, { body: string; accent: string }>(function GreyboxCar({ body: BODY, accent: ACCENT }, ref) {
   const group = useRef<THREE.Group>(null!);
   const frontWheels = useRef<THREE.Group[]>([]);
   const wheels = useRef<THREE.Mesh[]>([]);
@@ -75,7 +74,7 @@ export const GreyboxCar = forwardRef<CarHandle>(function GreyboxCar(_, ref) {
       </mesh>
       <mesh position={[-1.6, 0.85, 0]}>
         <boxGeometry args={[1.2, 0.3, 0.03]} />
-        <meshLambertMaterial color={CARBON} />
+        <meshLambertMaterial color={ACCENT} />
       </mesh>
       {/* Halo */}
       <mesh position={[0.2, 0.85, 0]} rotation={[0, 0, -0.25]}>

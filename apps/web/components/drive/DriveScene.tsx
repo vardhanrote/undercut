@@ -7,7 +7,7 @@ import { AutoDriver } from '@undercut/sim';
 import { buildLayout, type Layout, type Quality, type TimeOfDay } from '@undercut/trackside';
 import { buildVenue } from '@undercut/trackside/three';
 import type { DriveSession } from '@/lib/game/session';
-import { GreyboxCar, type CarHandle } from './GreyboxCar';
+import { Cars } from './Cars';
 
 /** sim (x, y, z-up) -> three (x, y-up, z). */
 const toWorld = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
@@ -40,7 +40,9 @@ function DevFrameHook({ session }: { session: DriveSession }) {
     const w = window as unknown as {
       __undercutAdvance?: (frames: number) => void;
       __undercutAutopilot?: (on: boolean) => void;
+      __undercutSession?: DriveSession;
     };
+    w.__undercutSession = session;
     w.__undercutAutopilot = (on) => {
       const ai = new AutoDriver(session.track, session.car.params);
       session.controlOverride = on ? () => ai.control(session.car) : null;
@@ -53,14 +55,14 @@ function DevFrameHook({ session }: { session: DriveSession }) {
     return () => {
       delete w.__undercutAdvance;
       delete w.__undercutAutopilot;
+      delete w.__undercutSession;
     };
   }, [advance, session]);
   return null;
 }
 
+/** Steps the session every frame and drives the chase camera. Must mount before <Cars>. */
 function Simulation({ session }: { session: DriveSession }) {
-  const car = useRef<CarHandle>(null);
-  const spin = useRef(0);
   const camera = useThree((s) => s.camera);
   const camPos = useRef(new THREE.Vector3());
   const camLook = useRef(new THREE.Vector3());
@@ -68,15 +70,8 @@ function Simulation({ session }: { session: DriveSession }) {
 
   useFrame((_, dt) => {
     session.update(dt);
-    const p = session.pose();
+    const p = session.pose(0);
     const world = toWorld(p.x, p.y, p.z);
-    const handle = car.current;
-    if (handle) {
-      handle.group.position.copy(world);
-      handle.group.rotation.y = p.heading;
-      spin.current += (p.speed / 0.36) * dt;
-      handle.setWheels(p.wheelAngle, spin.current);
-    }
     // Chase camera: behind and above, looking a little ahead; eased so it breathes with the car.
     const fwd = new THREE.Vector3(Math.cos(p.heading), 0, -Math.sin(p.heading));
     const back = 7.2 + Math.min(2, p.speed / 40);
@@ -97,7 +92,7 @@ function Simulation({ session }: { session: DriveSession }) {
     }
   });
 
-  return <GreyboxCar ref={car} />;
+  return null;
 }
 
 export default function DriveScene({ session, quality, time }: { session: DriveSession; quality: Quality; time: TimeOfDay }) {
@@ -115,6 +110,7 @@ export default function DriveScene({ session, quality, time }: { session: DriveS
       <hemisphereLight args={[S.hemiSky, S.hemiGround, S.hemiIntensity]} />
       <Venue session={session} layout={layout} />
       <Simulation session={session} />
+      <Cars session={session} quality={layout.quality} />
       <DevFrameHook session={session} />
     </Canvas>
   );

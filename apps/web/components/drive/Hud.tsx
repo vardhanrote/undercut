@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import type { Compound } from '@undercut/sim';
 import type { DriveSession, HudSnapshot, SectorState } from '@/lib/game/session';
 import { formatLapTime, mapGeometry } from '@/lib/track-geometry';
 
@@ -29,11 +30,37 @@ function ShiftLights({ frac }: { frac: number }) {
   );
 }
 
+const COMPOUND: Record<Compound, { letter: string; colour: string; name: string }> = {
+  soft: { letter: 'S', colour: 'var(--color-soft)', name: 'Soft' },
+  medium: { letter: 'M', colour: 'var(--color-medium)', name: 'Medium' },
+  hard: { letter: 'H', colour: 'var(--color-hard)', name: 'Hard' },
+};
+
+function TyreBadge({ compound, size = 'sm' }: { compound: Compound; size?: 'sm' | 'lg' }) {
+  const c = COMPOUND[compound];
+  const box = size === 'lg' ? 'h-8 w-8 text-sm border-[3px]' : 'h-4 w-4 text-[9px] border-2';
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-timing font-bold leading-none text-current ${box}`}
+      style={{ borderColor: c.colour }}
+      title={c.name}
+    >
+      {c.letter}
+    </span>
+  );
+}
+
 function TimingPanel({ h }: { h: HudSnapshot }) {
+  const lap = Math.max(1, Math.min(h.totalLaps, h.lap));
   return (
     <div className="pointer-events-none absolute left-4 top-4 w-[300px] text-signal md:left-6 md:top-6">
-      <div className="speed-cut flex items-center justify-between bg-carbon/85 px-4 py-2 backdrop-blur">
-        <span className="font-timing text-lg font-semibold">{h.lap > 0 ? `Lap ${h.lap}` : 'Out lap'}</span>
+      <div className="speed-cut flex items-center justify-between bg-carbon/85 py-2 pl-4 pr-8 backdrop-blur">
+        <span className="flex items-baseline gap-3">
+          <span className="tabular text-2xl font-semibold leading-none">P{h.position}</span>
+          <span className="font-timing text-lg font-semibold">
+            {h.phase === 'finished' ? 'Finished' : h.phase === 'racing' ? `Lap ${lap}/${h.totalLaps}` : 'Grid'}
+          </span>
+        </span>
         {!h.lapValid && h.lap > 0 && <span className="font-timing text-sm text-red">Lap deleted</span>}
       </div>
       <div className="mt-1 bg-carbon/75 px-4 py-3 backdrop-blur">
@@ -54,6 +81,57 @@ function TimingPanel({ h }: { h: HudSnapshot }) {
             <span className="tabular text-sm leading-tight">{s.time != null ? s.time.toFixed(3) : ''}</span>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** Timing tower: the running order with gaps to the leader and each car's tyre. */
+function Tower({ h }: { h: HudSnapshot }) {
+  return (
+    <ol className="pointer-events-none absolute left-4 top-[236px] w-[220px] text-signal md:left-6 md:top-[244px]" aria-label="Running order">
+      {h.standings.map((r) => (
+        <li
+          key={r.id}
+          className={`mb-px flex h-7 items-center gap-2 pr-2 font-timing text-sm backdrop-blur transition-colors duration-200 ${
+            r.isPlayer ? 'bg-signal text-carbon' : 'bg-carbon/75'
+          }`}
+        >
+          <span className="tabular w-7 text-center">{r.position}</span>
+          <span className="h-4 w-1" style={{ background: r.colour }} />
+          <span className="w-10 font-semibold">{r.code}</span>
+          <span className={`tabular flex-1 text-right text-xs ${r.isPlayer ? 'text-carbon/70' : 'text-smoke'}`}>{r.gap}</span>
+          <TyreBadge compound={r.compound} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const MODE_LABEL = { deploy: 'Deploy', balanced: 'Balanced', harvest: 'Harvest' } as const;
+
+/** Battery gauge, energy mode (Q) and overtake mode (E). */
+function Energy({ h }: { h: HudSnapshot }) {
+  const e = h.energy;
+  const colour = e.harvesting ? 'var(--color-harvest)' : 'var(--color-deploy)';
+  return (
+    <div className="flex w-36 flex-col gap-1 pb-1 font-timing text-xs text-smoke">
+      <div className="flex justify-between">
+        <span>Battery</span>
+        <span className="tabular text-signal">{Math.round(e.store * 100)}%</span>
+      </div>
+      <div className="h-2 bg-graphite">
+        <div className="h-full origin-left transition-colors duration-150" style={{ background: colour, transform: `scaleX(${e.store})` }} />
+      </div>
+      <div className="mt-0.5 flex items-center justify-between gap-1">
+        <span className="text-signal">{MODE_LABEL[e.mode]}</span>
+        <span
+          className={`px-1.5 font-semibold transition-colors duration-150 ${
+            e.overtake ? 'bg-deploy text-carbon' : e.overtakeReady ? 'bg-graphite text-deploy' : 'text-graphite'
+          }`}
+        >
+          Overtake
+        </span>
       </div>
     </div>
   );
@@ -82,6 +160,12 @@ function Dash({ h }: { h: HudSnapshot }) {
             DRS
           </span>
         </div>
+        <div className="h-16 border-l border-graphite" />
+        <Energy h={h} />
+        <div className="flex flex-col items-center gap-1 pb-1">
+          <TyreBadge compound={h.tyre.compound} size="lg" />
+          <span className="tabular text-xs text-smoke">{Math.round((1 - h.tyre.wear) * 100)}%</span>
+        </div>
       </div>
     </div>
   );
@@ -100,15 +184,17 @@ function Bar({ label, value, colour }: { label: string; value: number; colour: s
 
 function MiniMap({ session }: { session: DriveSession }) {
   const geo = useMemo(() => mapGeometry(session.track.data, 400, 24, 4), [session]);
-  const dot = useRef<SVGCircleElement>(null);
+  const dots = useRef<(SVGCircleElement | null)[]>([]);
   useEffect(() => {
     let raf = 0;
     const step = session.track.data.stepM * 4;
     const tick = () => {
-      const i = Math.floor(session.car.pos.s / step) % geo.points.length;
-      const [x, y] = geo.points[i]!;
-      dot.current?.setAttribute('cx', String(x));
-      dot.current?.setAttribute('cy', String(y));
+      for (const c of session.race.cars) {
+        const i = Math.floor(c.pos.s / step) % geo.points.length;
+        const [x, y] = geo.points[i]!;
+        dots.current[c.id]?.setAttribute('cx', String(x));
+        dots.current[c.id]?.setAttribute('cy', String(y));
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -118,7 +204,12 @@ function MiniMap({ session }: { session: DriveSession }) {
     <div className="pointer-events-none absolute right-4 top-4 w-48 bg-carbon/70 p-2 backdrop-blur md:right-6 md:top-6 md:w-56">
       <svg viewBox={geo.viewBox} className="w-full" aria-label="Track map">
         <path d={geo.path} fill="none" stroke="var(--color-signal)" strokeOpacity={0.7} strokeWidth={8} strokeLinejoin="round" />
-        <circle ref={dot} r={12} fill="var(--color-red)" stroke="var(--color-signal)" strokeWidth={4} />
+        {session.teams.map((t, i) =>
+          i === 0 ? null : (
+            <circle key={t.id} ref={(el) => void (dots.current[i] = el)} r={9} fill={t.livery.primary} stroke="var(--color-carbon)" strokeWidth={3} />
+          ),
+        )}
+        <circle ref={(el) => void (dots.current[0] = el)} r={13} fill="var(--color-red)" stroke="var(--color-signal)" strokeWidth={4} />
       </svg>
       <p className="mt-1 truncate px-1 font-timing text-sm text-smoke">{session.track.data.name}</p>
     </div>
@@ -126,7 +217,7 @@ function MiniMap({ session }: { session: DriveSession }) {
 }
 
 function StartLights({ h }: { h: HudSnapshot }) {
-  if (h.phase === 'racing') return null;
+  if (h.phase === 'racing' || h.phase === 'finished') return null;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-[18%] flex flex-col items-center gap-6">
       <div className="flex gap-3 rounded-sm bg-carbon/90 p-4">
@@ -150,7 +241,8 @@ function StartLights({ h }: { h: HudSnapshot }) {
         <div className="bg-carbon/85 px-6 py-4 text-center backdrop-blur">
           <p className="text-2xl font-semibold italic">Press any drive key to start</p>
           <p className="mt-2 font-timing text-base text-smoke">
-            Arrow keys or WASD to drive. Space opens DRS in the zones. R resets the car to the track.
+            {h.totalLaps} laps against seven rivals. Arrow keys or WASD to drive, Space for DRS in the zones.
+            <br />Q switches the energy mode, hold E for overtake mode within a second of the car ahead. R resets the car.
           </p>
         </div>
       )}
@@ -175,15 +267,50 @@ function Toasts({ h }: { h: HudSnapshot }) {
   );
 }
 
+/** Classification after the player takes the flag. */
+function Results({ h }: { h: HudSnapshot }) {
+  if (!h.results) return null;
+  return (
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-carbon/55 backdrop-blur-[2px]">
+      <section className="w-[560px] max-w-[94vw] animate-[toast-in_var(--dur-wipe)_var(--ease-broadcast)] text-signal" aria-label="Race result">
+        <header className="speed-cut flex items-baseline justify-between bg-red px-5 py-3">
+          <h2 className="text-2xl font-bold italic">Race result</h2>
+          <span className="font-timing text-lg">You finished P{h.position}</span>
+        </header>
+        <ol className="bg-carbon/90">
+          {h.results.map((r) => (
+            <li
+              key={r.code}
+              className={`grid grid-cols-[2.5rem_4px_3.5rem_1fr_6.5rem_5.5rem] items-center gap-3 px-4 py-1.5 font-timing ${r.isPlayer ? 'bg-signal text-carbon' : ''}`}
+            >
+              <span className="tabular text-lg">{r.position}</span>
+              <span className="h-5 w-1" style={{ background: r.colour }} />
+              <span className="font-semibold">{r.code}</span>
+              <span className={`truncate text-sm ${r.isPlayer ? 'text-carbon/70' : 'text-smoke'}`}>{r.team}</span>
+              <span className="tabular text-right text-sm">{r.time}</span>
+              <span className={`tabular text-right text-sm ${r.isPlayer ? 'text-carbon/70' : 'text-smoke'}`}>
+                {r.bestLap ? formatLapTime(r.bestLap) : '-'}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="bg-carbon/90 px-4 pb-3 pt-1 text-right font-timing text-xs text-smoke">Last column: best lap</p>
+      </section>
+    </div>
+  );
+}
+
 export function Hud({ session }: { session: DriveSession }) {
   const h = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   return (
     <>
       <TimingPanel h={h} />
+      <Tower h={h} />
       <MiniMap session={session} />
       <Toasts h={h} />
       <StartLights h={h} />
       <Dash h={h} />
+      <Results h={h} />
     </>
   );
 }
