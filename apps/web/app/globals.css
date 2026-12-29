@@ -69,3 +69,40 @@ body {
     clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
   }
 }
+
+/* Timing tower: a row that just changed position glows, then fades. */
+@keyframes row-flash {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes lights-out {
+  0% {
+    clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+  }
+  18% {
+    clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  }
+  80% {
+    clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+    opacity: 1;
+  }
+  100% {
+    clip-path: polygon(100% 0, 100% 0, calc(100% - 14px) 100%, calc(100% - 14px) 100%);
+    opacity: 0;
+  }
+}
+
+@keyframes chip-fade {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

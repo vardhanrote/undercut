@@ -10,6 +10,7 @@ import { detectQuality, loadSetting, saveSetting, type QualitySetting } from '@/
 import { DriveSession } from '@/lib/game/session';
 import { Hud } from './Hud';
 import { QualityPicker } from './QualityPicker';
+import { SoundToggle } from './SoundToggle';
 
 // three.js needs the browser: load the scene on the client only.
 const DriveScene = dynamic(() => import('./DriveScene'), { ssr: false });
@@ -55,6 +56,7 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
           {/* Remount the canvas on a preset change: antialiasing is fixed per WebGL context. */}
           <DriveScene key={quality} session={session} quality={quality} time={time} />
           <Hud session={session} />
+          <SoundToggle session={session} />
         </>
       )}
       {setting && <QualityPicker setting={setting} detected={detected} onChange={choose} time={time} onTimeChange={setTime} />}

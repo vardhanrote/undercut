@@ -6,11 +6,9 @@ import * as THREE from 'three';
 import { AutoDriver } from '@undercut/sim';
 import { buildLayout, type Layout, type Quality, type TimeOfDay } from '@undercut/trackside';
 import { buildVenue } from '@undercut/trackside/three';
+import { CameraRig } from '@/lib/game/camera';
 import type { DriveSession } from '@/lib/game/session';
 import { Cars } from './Cars';
-
-/** sim (x, y, z-up) -> three (x, y-up, z). */
-const toWorld = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 
 function Venue({ session, layout }: { session: DriveSession; layout: Layout }) {
   const venue = useMemo(() => buildVenue(session.track, layout), [session, layout]);
@@ -61,35 +59,23 @@ function DevFrameHook({ session }: { session: DriveSession }) {
   return null;
 }
 
-/** Steps the session every frame and drives the chase camera. Must mount before <Cars>. */
+/** Steps the session every frame and drives the camera. Must mount before <Cars>. */
 function Simulation({ session }: { session: DriveSession }) {
-  const camera = useThree((s) => s.camera);
-  const camPos = useRef(new THREE.Vector3());
-  const camLook = useRef(new THREE.Vector3());
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const rig = useMemo(() => new CameraRig(), []);
   const first = useRef(true);
+  const wasGrid = useRef(false);
 
   useFrame((_, dt) => {
     session.update(dt);
-    const p = session.pose(0);
-    const world = toWorld(p.x, p.y, p.z);
-    // Chase camera: behind and above, looking a little ahead; eased so it breathes with the car.
-    const fwd = new THREE.Vector3(Math.cos(p.heading), 0, -Math.sin(p.heading));
-    const back = 7.2 + Math.min(2, p.speed / 40);
-    const targetPos = world.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, 2.3, 0));
-    const targetLook = world.clone().addScaledVector(fwd, 6).add(new THREE.Vector3(0, 0.9, 0));
-    const cut = first.current || session.cameraCut;
+    const grid = session.phase === 'ready';
+    // Cut (don't ease) whenever the shot changes between the grid camera and the driver's.
+    const cut = first.current || session.cameraCut || grid !== wasGrid.current;
     first.current = false;
+    wasGrid.current = grid;
     session.cameraCut = false;
-    camPos.current.lerp(targetPos, cut ? 1 : 1 - Math.exp(-dt * 9));
-    camLook.current.lerp(targetLook, cut ? 1 : 1 - Math.exp(-dt * 14));
-    camera.position.copy(camPos.current);
-    camera.lookAt(camLook.current);
-    const cam = camera as THREE.PerspectiveCamera;
-    const fov = 58 + Math.min(10, p.speed / 9); // widen with speed for a sense of pace
-    if (Math.abs(cam.fov - fov) > 0.05) {
-      cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 3));
-      cam.updateProjectionMatrix();
-    }
+    if (grid) rig.updateGrid(camera, session.race.order().map((c) => session.pose(c.id)), dt, cut);
+    else rig.update(camera, session.cameraMode, session.pose(0), dt, cut);
   });
 
   return null;

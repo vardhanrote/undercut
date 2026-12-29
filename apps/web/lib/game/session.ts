@@ -14,6 +14,8 @@ import {
   type SimCar,
   type SimEvent,
 } from '@undercut/sim';
+import { loadCameraMode, nextCameraMode, saveCameraMode, type CameraMode } from './camera';
+import { BattleTracker, MiniSectors, type MiniState } from './broadcast';
 import { KeyboardInput } from './input';
 
 export type Phase = 'ready' | 'lights' | 'racing' | 'finished';
@@ -35,6 +37,8 @@ export interface Standing {
   compound: Compound;
   isPlayer: boolean;
   finished: boolean;
+  /** Set for about a second after the car gains or loses a place. */
+  moved: 'up' | 'down' | null;
 }
 
 export interface ResultRow {
@@ -48,6 +52,20 @@ export interface ResultRow {
   bestLap: number | null;
 }
 
+export interface BattleCard {
+  ahead: BattleRow | null;
+  behind: BattleRow | null;
+}
+
+export interface BattleRow {
+  position: number;
+  code: string;
+  colour: string;
+  gap: number;
+  /** Positive when the gap is shrinking (s per lap). */
+  closing: number;
+}
+
 export interface HudSnapshot {
   phase: Phase;
   position: number;
@@ -56,7 +74,9 @@ export interface HudSnapshot {
   standings: Standing[];
   results: ResultRow[] | null;
   energy: { store: number; mode: EnergyMode; overtake: boolean; overtakeReady: boolean; deploying: boolean; harvesting: boolean };
-  tyre: { compound: Compound; wear: number };
+  tyre: { compound: Compound; wear: number; loadFront: number; loadRear: number; laps: number };
+  miniSectors: MiniState[];
+  battle: BattleCard | null;
   lightsOn: number;
   speedKph: number;
   gear: number;
@@ -77,6 +97,9 @@ export interface HudSnapshot {
   gLat: number;
   gLong: number;
   toasts: Toast[];
+  cameraMode: CameraMode;
+  /** Seconds since lights out (0 before the start). */
+  raceClock: number;
 }
 
 export interface Pose {
@@ -113,6 +136,8 @@ export class DriveSession {
   phase: Phase = 'ready';
   /** Set when the camera should jump instead of easing (car reset, debug stepping). */
   cameraCut = false;
+  /** Which camera the player is watching through (C cycles). UI state, not sim state. */
+  cameraMode: CameraMode = loadCameraMode();
   /** Dev/testing only: when set, replaces keyboard input (e.g. an AutoDriver autopilot). */
   controlOverride: (() => Controls) | null = null;
   readonly teams: readonly Team[] = TEAMS;
@@ -131,6 +156,10 @@ export class DriveSession {
   private sectorTimes: (number | null)[] = [null, null, null];
   private toasts: Toast[] = [];
   private toastId = 0;
+  private readonly minis: MiniSectors;
+  private readonly battles: BattleTracker;
+  private lastPos = new Map<number, number>();
+  private moved = new Map<number, { dir: 'up' | 'down'; until: number }>();
 
   constructor(readonly trackId: TrackId) {
     this.track = new Track(TRACKS[trackId]);
@@ -144,11 +173,14 @@ export class DriveSession {
       wearScale: 15 / RACE_LAPS, // about half a medium's life over the race
     });
     this.rivals = this.race.cars.map((c) => (c.id === 0 ? null : new RivalDriver(this.track, c.params, { pace: TEAMS[c.id]!.pace })));
+    this.minis = new MiniSectors(this.track.length);
+    this.battles = new BattleTracker(this.track.data.reference.lapTimeS);
     this.prev = this.race.cars.map(({ state: s }) => ({ x: s.x, y: s.y, z: s.z, heading: s.heading }));
     this.snapshot = this.buildSnapshot();
     this.input.onFirstInput = () => this.startLights();
     this.input.onKey = (code) => {
       if (code === 'KeyR' && this.phase === 'racing') this.resetToTrack();
+      if (code === 'KeyC') this.cycleCamera();
     };
   }
 
@@ -170,6 +202,13 @@ export class DriveSession {
     this.lightsClock = 0;
     // Random hold after the fifth light, as in a real start (UI-side randomness, not sim).
     this.lightsOutAt = 5 * LIGHT_INTERVAL + 0.4 + Math.random() * 1.2;
+    this.publish(true);
+  }
+
+  cycleCamera() {
+    this.cameraMode = nextCameraMode(this.cameraMode);
+    saveCameraMode(this.cameraMode);
+    this.cameraCut = true;
     this.publish(true);
   }
 
@@ -212,6 +251,10 @@ export class DriveSession {
       });
       this.race.step(inputs);
       for (const e of this.race.events) this.onEvent(e);
+      this.minis.update(
+        this.race.cars.map((c) => ({ id: c.id, s: c.pos.s, lap: c.timing.lap, finished: c.finished })),
+        this.race.time,
+      );
       this.acc -= SIM_DT;
     }
     this.hudClock += frame;
@@ -243,6 +286,10 @@ export class DriveSession {
   }
 
   private onEvent(e: SimEvent) {
+    if (e.type === 'lap' && e.car !== 0 && e.valid && e.overallBest && e.lap > 1) {
+      this.pushToast('best', `Fastest lap: ${this.code(e.car)} ${fmt(e.time)}`);
+      return;
+    }
     if ('car' in e && e.car !== 0 && e.type !== 'overtake' && e.type !== 'chequered') return; // only the player's timing matters here
     if (e.type === 'overtake') {
       if (e.car === 0) this.pushToast('info', `Passed ${this.code(e.passed)}. Up to P${e.position}`);
@@ -262,7 +309,8 @@ export class DriveSession {
       this.sectorTimes[e.sector] = e.time;
       this.sectorStates[e.sector] = e.overallBest ? 'overall' : e.personalBest ? 'personal' : 'slower';
     } else if (e.type === 'lap') {
-      if (e.valid && e.personalBest) this.pushToast('best', `Fastest lap ${fmt(e.time)}`);
+      if (e.valid && e.overallBest && e.lap > 1) this.pushToast('best', `Fastest lap of the race: ${fmt(e.time)}`);
+      else if (e.valid && e.personalBest) this.pushToast('info', `Personal best ${fmt(e.time)}`);
     } else if (e.type === 'trackLimits') {
       this.pushToast('warning', `Track limits at ${cornerNear(this.track, e.s)}. Lap time deleted.`);
     } else if (e.type === 'recovered') {
@@ -292,6 +340,17 @@ export class DriveSession {
     const race = this.race;
     const order = race.order();
     const leader = order[0]!;
+    for (const c of order) {
+      const before = this.lastPos.get(c.id);
+      if (before !== undefined && before !== c.position && this.phase === 'racing') {
+        this.moved.set(c.id, { dir: c.position < before ? 'up' : 'down', until: race.time + 1.2 });
+      }
+      this.lastPos.set(c.id, c.position);
+    }
+    const movedNow = (id: number) => {
+      const m = this.moved.get(id);
+      return m && m.until > race.time ? m.dir : null;
+    };
     const standings: Standing[] = order.map((c) => ({
       id: c.id,
       position: c.position,
@@ -301,6 +360,7 @@ export class DriveSession {
       compound: c.tyres.compound,
       isPlayer: c.id === 0,
       finished: c.finished,
+      moved: movedNow(c.id),
     }));
     const e = car.energy;
     return {
@@ -318,7 +378,15 @@ export class DriveSession {
         deploying: e.deployW > 1000,
         harvesting: e.harvestW > 1000,
       },
-      tyre: { compound: car.tyres.compound, wear: car.tyres.wear },
+      tyre: {
+        compound: car.tyres.compound,
+        wear: car.tyres.wear,
+        loadFront: st.gripUseFront,
+        loadRear: st.gripUseRear,
+        laps: Math.max(0, tm.lap - 1),
+      },
+      miniSectors: [...this.minis.states],
+      battle: this.battleCard(order),
       lightsOn: this.phase === 'lights' ? Math.min(5, Math.floor(this.lightsClock / LIGHT_INTERVAL) + 1) : 0,
       speedKph: speedOf(st) * 3.6,
       gear: st.gear,
@@ -339,7 +407,27 @@ export class DriveSession {
       gLat: st.accelLat / 9.81,
       gLong: st.accelLong / 9.81,
       toasts: this.toasts,
+      cameraMode: this.cameraMode,
+      raceClock: this.phase === 'racing' || this.phase === 'finished' ? this.race.time - this.startTime : 0,
     };
+  }
+
+  /** Gap to the cars either side of the player when one is within a second; else null. */
+  private battleCard(order: SimCar[]): BattleCard | null {
+    if (this.phase !== 'racing') return null;
+    const car = this.car;
+    const i = order.indexOf(car);
+    const front = order[i - 1];
+    const back = order[i + 1];
+    const a = front && car.interval !== null && !front.finished ? { id: front.id, position: front.position, gap: Math.max(0, car.interval) } : null;
+    const b = back && back.interval !== null && !back.finished ? { id: back.id, position: back.position, gap: Math.max(0, back.interval) } : null;
+    const bt = this.battles.update(a, b, this.race.time);
+    const row = (x: typeof bt.ahead): BattleRow | null =>
+      x && x.gap < 1
+        ? { position: x.position, code: this.code(x.id), colour: TEAMS[x.id]!.livery.primary, gap: x.gap, closing: x.closing }
+        : null;
+    const card = { ahead: row(bt.ahead), behind: row(bt.behind) };
+    return card.ahead || card.behind ? card : null;
   }
 
   private gapText(c: SimCar, leader: SimCar): string {
@@ -348,7 +436,7 @@ export class DriveSession {
     const lapsDown = Math.floor((leader.distance - c.distance) / this.track.length);
     if (lapsDown >= 1 && !c.finished) return `+${lapsDown} lap${lapsDown > 1 ? 's' : ''}`;
     if (c.finished && leader.finishTime !== null && c.finishTime !== null) return `+${(c.finishTime - leader.finishTime).toFixed(3)}`;
-    return c.gapToLeader === null ? '' : `+${c.gapToLeader.toFixed(3)}`;
+    return c.interval === null ? '' : `+${Math.max(0, c.interval).toFixed(3)}`;
   }
 
   private results(): ResultRow[] {
