@@ -24,3 +24,5 @@ data/raw/
 Thumbs.db
 .vscode/
 .pnpm-store/
+
+.vercel/
