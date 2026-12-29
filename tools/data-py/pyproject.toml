@@ -1,0 +1,19 @@
+[project]
+name = "undercut-data"
+version = "0.1.0"
+description = "Offline data pipeline (OpenF1 + MultiViewer) for UNDERCUT (circuit geometry, reference laps)."
+requires-python = ">=3.12"
+dependencies = [
+  "requests>=2.31",
+  "numpy>=2.0",
+  "scipy>=1.13",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
