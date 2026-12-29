@@ -1,3 +1,5 @@
+import type { EnergyMode } from './energy';
+
 /**
  * Single-seater vehicle model: dynamic bicycle model with a simplified Pacejka tyre,
  * friction circles per axle, aerodynamic downforce/drag, a power-limited drivetrain
@@ -85,6 +87,10 @@ export interface Controls {
   steer: number;
   /** Request DRS (only opens inside a DRS zone). */
   drs?: boolean;
+  /** Switch the energy mode. */
+  ersMode?: EnergyMode;
+  /** Request overtake mode (granted within a second of the car ahead). */
+  overtake?: boolean;
 }
 
 export const NO_INPUT: Controls = { throttle: 0, brake: 0, steer: 0 };
@@ -112,6 +118,9 @@ export interface CarState {
   /** Tyre usage 0..1+ (share of available grip), front and rear. */
   gripUseFront: number;
   gripUseRear: number;
+  /** Drive and brake force applied at the wheels in the last step (N), for the energy model. */
+  driveForce: number;
+  brakeForce: number;
 }
 
 export interface Surface {
@@ -121,6 +130,10 @@ export interface Surface {
   /** Rise per metre travelled forwards (positive = uphill). */
   grade: number;
   drsAllowed: boolean;
+  /** Power available this step (W); defaults to the car's powerW. Set by the energy model. */
+  powerW?: number;
+  /** Multiplies drag, e.g. below 1 in another car's slipstream. */
+  dragScale?: number;
 }
 
 export function createCarState(x: number, y: number, z: number, heading: number): CarState {
@@ -143,6 +156,8 @@ export function createCarState(x: number, y: number, z: number, heading: number)
     accelLat: 0,
     gripUseFront: 0,
     gripUseRear: 0,
+    driveForce: 0,
+    brakeForce: 0,
   };
 }
 
@@ -199,7 +214,7 @@ export function stepCar(p: CarParams, s: CarState, c: Controls, surf: Surface, d
   const m = p.massKg;
   const q = 0.5 * p.airDensity * vx * vx;
   const downforce = q * p.clA * (s.drsOpen ? 0.85 : 1);
-  const drag = q * p.cdA * (s.drsOpen ? p.drsDragFactor : 1);
+  const drag = q * p.cdA * (s.drsOpen ? p.drsDragFactor : 1) * (surf.dragScale ?? 1);
   const fzF = (m * GRAVITY * b) / L + downforce * p.aeroBalanceFront;
   const fzR = (m * GRAVITY * a) / L + downforce * (1 - p.aeroBalanceFront);
   const mu = surf.mu;
@@ -214,7 +229,7 @@ export function stepCar(p: CarParams, s: CarState, c: Controls, surf: Surface, d
   // Grip left on each axle after the cornering force (used by the assists).
   const spareF = Math.sqrt(Math.max(0, (0.97 * mu * fzF) ** 2 - fyF * fyF));
   const spareR = Math.sqrt(Math.max(0, (0.97 * mu * fzR) ** 2 - fyR * fyR));
-  let drive = s.throttle * Math.min(p.powerW / Math.max(speed, 1), p.maxDriveForceN);
+  let drive = s.throttle * Math.min((surf.powerW ?? p.powerW) / Math.max(speed, 1), p.maxDriveForceN);
   if (p.tractionControl) drive = Math.min(drive, spareR);
   const brake = vx > 0.1 ? s.brake * p.maxBrakeForceN : 0;
   let brakeF = brake * p.brakeBiasFront;
@@ -229,6 +244,8 @@ export function stepCar(p: CarParams, s: CarState, c: Controls, surf: Surface, d
   let useR: number;
   [fxF, fyF, useF] = frictionCircle(fxF, fyF, mu * fzF);
   [fxR, fyR, useR] = frictionCircle(fxR, fyR, mu * fzR);
+  s.driveForce = Math.max(0, fxR + brakeR);
+  s.brakeForce = brakeF + brakeR;
   s.gripUseFront = useF;
   s.gripUseRear = useR;
 

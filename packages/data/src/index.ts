@@ -48,3 +48,4 @@ export const TRACKS: Record<TrackId, TrackData> = {
 export function getTrack(id: string): TrackData | undefined {
   return (TRACKS as Record<string, TrackData>)[id];
 }
+export * from './teams';

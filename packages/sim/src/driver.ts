@@ -1,5 +1,6 @@
 import { DEFAULT_CAR, GRAVITY, maxWheelAngle, speedOf, type CarParams, type Controls } from './car';
-import type { SimCar } from './race';
+import { ENERGY, type EnergyMode } from './energy';
+import { SIM_DT, type Race, type SimCar } from './race';
 import type { Track } from './track';
 
 /**
@@ -69,11 +70,12 @@ export class AutoDriver {
     return this.track.sampleArray(this.profile, s);
   }
 
-  control(car: SimCar): Controls {
+  /** Steer along a line `lineOffset` metres left of the centreline, never faster than `speedCap`. */
+  control(car: SimCar, opts: { lineOffset?: number; speedCap?: number } = {}): Controls {
     const st = car.state;
     const v = speedOf(st);
     const lookahead = Math.min(40, Math.max(8, 6 + 0.35 * v));
-    const target = this.track.pointAt(car.pos.s + lookahead, this.lineOffset);
+    const target = this.track.pointAt(car.pos.s + lookahead, opts.lineOffset ?? this.lineOffset);
     const dx = target.x - st.x;
     const dy = target.y - st.y;
     const ch = Math.cos(st.heading);
@@ -85,11 +87,106 @@ export class AutoDriver {
     const steer = Math.max(-1, Math.min(1, wheel / maxWheelAngle(this.params, v)));
 
     // Respect the slowest point a short way ahead: covers steering and brake lag.
-    let vTarget = Infinity;
+    let vTarget = opts.speedCap ?? Infinity;
     for (const ahead of [4, 4 + v * 0.15, 4 + v * 0.3]) vTarget = Math.min(vTarget, this.targetSpeedAt(car.pos.s + ahead));
     const err = vTarget - v;
     const throttle = err >= 0 ? Math.min(1, err * 0.6) : 0;
     const brake = err < 0 ? Math.min(1, -err * 0.35) : 0;
     return { throttle, brake, steer, drs: true };
+  }
+}
+
+export interface RivalProfile {
+  /** 0..1, how quick the driver is relative to the field. */
+  pace: number;
+  /** Shifts the whole field's pace (difficulty), added to the grip scale. Default 0. */
+  difficulty?: number;
+}
+
+/** Grip share an AI driver dares to use for a given pace (0..1). */
+export function gripScaleFor(pace: number, difficulty = 0): number {
+  return 0.85 + 0.06 * Math.min(1, Math.max(0, pace)) + difficulty;
+}
+
+const LANE_RATE = 2.5; // m/s of sideways line change
+const SAME_LANE = 2.4; // m: cars closer than this sideways are in each other's way
+
+/**
+ * AI rival: follows the racing line, sits behind slower cars without hitting them,
+ * pulls out to pass, keeps room when alongside, and manages its battery.
+ */
+export class RivalDriver {
+  private readonly auto: AutoDriver;
+  private offset = 0;
+
+  constructor(
+    private readonly track: Track,
+    params: CarParams = DEFAULT_CAR,
+    profile: RivalProfile,
+  ) {
+    this.auto = new AutoDriver(track, params, { gripScale: gripScaleFor(profile.pace, profile.difficulty) });
+  }
+
+  /** The lateral offset the driver is currently aiming for (m, positive = left). */
+  get lineOffset(): number {
+    return this.offset;
+  }
+
+  control(car: SimCar, race: Race): Controls {
+    const L = this.track.length;
+    const room = this.track.halfWidth - 1.4;
+    const v = speedOf(car.state);
+    if (car.finished) return this.auto.control(car, { lineOffset: this.offset, speedCap: 45 });
+
+    let ahead: SimCar | null = null;
+    let aheadDs = Infinity;
+    let target = 0;
+    let speedCap = Infinity;
+    for (const other of race.cars) {
+      if (other === car) continue;
+      let ds = other.pos.s - car.pos.s;
+      if (ds > L / 2) ds -= L;
+      else if (ds <= -L / 2) ds += L;
+      if (ds > 0 && ds < 80 && ds < aheadDs) {
+        ahead = other;
+        aheadDs = ds;
+      }
+    }
+
+    if (ahead) {
+      const vAhead = speedOf(ahead.state);
+      const myPace = this.auto.targetSpeedAt(car.pos.s + aheadDs);
+      // Pull out to pass when catching, or when the car ahead is off its pace.
+      if (aheadDs < 45 && (v > vAhead + 1 || myPace > vAhead + 3)) {
+        const side = ahead.pos.d >= 0 ? -1 : 1;
+        target = side * room * 0.8;
+      }
+      if (Math.abs(ahead.pos.d - this.offset) < SAME_LANE && Math.abs(ahead.pos.d - car.pos.d) < SAME_LANE + 0.6) {
+        // Same lane: follow at a safe distance instead of driving into the gearbox.
+        const gap = aheadDs - 6;
+        speedCap = vAhead + Math.max(-4, gap * 0.5 - 1);
+      }
+    }
+    // Leave a car's width to anyone alongside.
+    for (const other of race.cars) {
+      if (other === car) continue;
+      let ds = other.pos.s - car.pos.s;
+      if (ds > L / 2) ds -= L;
+      else if (ds <= -L / 2) ds += L;
+      if (Math.abs(ds) < 7 && Math.abs(other.pos.d - target) < SAME_LANE + 0.4) {
+        target = other.pos.d > car.pos.d ? other.pos.d - (SAME_LANE + 0.5) : other.pos.d + (SAME_LANE + 0.5);
+      }
+    }
+    target = Math.max(-room, Math.min(room, target));
+    const step = LANE_RATE * SIM_DT;
+    this.offset += Math.max(-step, Math.min(step, target - this.offset));
+
+    const store = car.energy.storeJ / ENERGY.storeJ;
+    const attacking = car.interval !== null && car.interval < 1.2;
+    let ersMode: EnergyMode = 'balanced';
+    if (store < 0.15) ersMode = 'harvest';
+    else if (attacking && store > 0.3) ersMode = 'deploy';
+    const c = this.auto.control(car, { lineOffset: this.offset, speedCap });
+    return { ...c, ersMode, overtake: attacking };
   }
 }
