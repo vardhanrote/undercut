@@ -1,0 +1,71 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+@theme inline {
+  --color-carbon: var(--color-carbon);
+  --color-asphalt: var(--color-asphalt);
+  --color-graphite: var(--color-graphite);
+  --color-smoke: var(--color-smoke);
+  --color-signal: var(--color-signal);
+  --color-red: var(--color-red);
+  --color-purple: var(--color-purple);
+  --color-green: var(--color-green);
+  --color-yellow: var(--color-yellow);
+  --color-deploy: var(--color-deploy);
+  --font-display: var(--font-titillium);
+  --font-timing: var(--font-barlow);
+  --font-mono: var(--font-jetbrains);
+}
+
+html {
+  background: var(--color-carbon);
+  color: var(--color-signal);
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--font-titillium), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Telemetry numbers never jitter. */
+.tabular {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Faint carbon weave used behind the HUD and hero. */
+.carbon {
+  background-color: var(--color-carbon);
+  background-image:
+    repeating-linear-gradient(45deg, rgb(255 255 255 / 0.018) 0 2px, transparent 2px 6px),
+    repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.018) 0 2px, transparent 2px 6px);
+}
+
+/* Diagonal "speed cut" edge on panels. */
+.speed-cut {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-red-glow);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+  }
+  to {
+    clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  }
+}

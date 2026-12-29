@@ -1,0 +1,36 @@
+/*
+ * UNDERCUT design tokens. Every colour, font and motion timing in the app comes from here.
+ * Palette: F1-style racing red / carbon / white, plus motorsport timing conventions.
+ */
+:root {
+  /* Base */
+  --color-carbon: #0a0a0f;
+  --color-asphalt: #15151e;
+  --color-graphite: #2a2a35;
+  --color-smoke: #8a8a99;
+  --color-signal: #f4f4f6;
+  --color-red: #e8002d;
+  --color-red-glow: #ff2a4f;
+
+  /* Timing: fastest overall / personal best / slower */
+  --color-purple: #a238ff;
+  --color-green: #00d26a;
+  --color-yellow: #ffd12e;
+
+  /* Tyre compounds */
+  --color-soft: #ff2d2d;
+  --color-medium: #ffd12e;
+  --color-hard: #f4f4f6;
+  --color-inter: #39b54a;
+  --color-wet: #1e90ff;
+
+  /* Energy */
+  --color-deploy: #00e5ff;
+  --color-harvest: #ff9f1c;
+
+  /* Motion: broadcast-style, fast in, slow out */
+  --ease-broadcast: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-wipe: 250ms;
+  --dur-reveal: 600ms;
+  --speed-cut: 12deg;
+}
