@@ -1,0 +1,4 @@
+pnpm-lock.yaml
+packages/data/tracks/*.json
+.next
+node_modules

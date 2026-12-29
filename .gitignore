@@ -1,0 +1,26 @@
+node_modules/
+.next/
+.turbo/
+.vercel/
+dist/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+.venv/
+__pycache__/
+tools/data-py/.cache/
+data/raw/
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.pnpm-store/
