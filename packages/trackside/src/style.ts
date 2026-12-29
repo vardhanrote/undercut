@@ -1,10 +1,20 @@
 import type { TrackData } from '@undercut/data';
 
-/** Venue character: each circuit's surroundings follow the real place (parkland, desert...). */
+export type TimeOfDay = 'day' | 'golden' | 'night';
+export const TIMES_OF_DAY: TimeOfDay[] = ['day', 'golden', 'night'];
+
+/** Venue character (parkland, desert...) combined with the time of day. */
 export interface VenueStyle {
   name: 'parkland' | 'desert';
+  time: TimeOfDay;
   night: boolean;
-  sky: string;
+  skyTop: string;
+  skyHorizon: string;
+  /** Sun direction: elevation above the horizon and azimuth (degrees). */
+  sunElevationDeg: number;
+  sunAzimuthDeg: number;
+  sunDisc: string;
+  stars: boolean;
   fog: string;
   fogNear: number;
   fogFar: number;
@@ -15,6 +25,7 @@ export interface VenueStyle {
   runoffStripe: string;
   asphalt: string;
   asphaltRubber: string;
+  skid: string;
   line: string;
   kerbRed: string;
   kerbWhite: string;
@@ -34,17 +45,32 @@ export interface VenueStyle {
   hemiIntensity: number;
   sunColor: string;
   sunIntensity: number;
-  /** Floodlight poles around the lap (night races). */
+  /** Floodlight masts around the lap. */
   floodlights: boolean;
 }
 
-const PARKLAND_DAY: VenueStyle = {
+type Base = Omit<
+  VenueStyle,
+  | 'time'
+  | 'night'
+  | 'skyTop'
+  | 'skyHorizon'
+  | 'sunElevationDeg'
+  | 'sunAzimuthDeg'
+  | 'sunDisc'
+  | 'stars'
+  | 'fog'
+  | 'fogNear'
+  | 'fogFar'
+  | 'hemiSky'
+  | 'hemiIntensity'
+  | 'sunColor'
+  | 'sunIntensity'
+  | 'floodlights'
+>;
+
+const PARKLAND: Base = {
   name: 'parkland',
-  night: false,
-  sky: '#9fb7c9',
-  fog: '#b9c6cf',
-  fogNear: 300,
-  fogFar: 2200,
   ground: '#3f5d2e',
   verge: '#4f7236',
   gravel: '#cbbf9f',
@@ -52,6 +78,7 @@ const PARKLAND_DAY: VenueStyle = {
   runoffStripe: '#2f6bd8',
   asphalt: '#3b3b42',
   asphaltRubber: '#2e2e34',
+  skid: '#232328',
   line: '#f4f4f6',
   kerbRed: '#e8002d',
   kerbWhite: '#f4f4f6',
@@ -65,28 +92,19 @@ const PARKLAND_DAY: VenueStyle = {
   trunk: '#4a3626',
   treeCount: 4200,
   tree: 'broadleaf',
-  hemiSky: '#dfe9f3',
   hemiGround: '#3f5d2e',
-  hemiIntensity: 1.4,
-  sunColor: '#fff6e5',
-  sunIntensity: 1.8,
-  floodlights: false,
 };
 
-const DESERT_NIGHT: VenueStyle = {
+const DESERT: Base = {
   name: 'desert',
-  night: true,
-  sky: '#070912',
-  fog: '#141220',
-  fogNear: 300,
-  fogFar: 1500,
-  ground: '#6b5a43',
-  verge: '#7d6a4f',
-  gravel: '#b49a72',
+  ground: '#8a7254',
+  verge: '#9a805e',
+  gravel: '#c4a77c',
   tarmacRunoff: '#45454e',
   runoffStripe: '#e8002d',
-  asphalt: '#45454e',
-  asphaltRubber: '#393940',
+  asphalt: '#424249',
+  asphaltRubber: '#36363c',
+  skid: '#26262b',
   line: '#f4f4f6',
   kerbRed: '#e8002d',
   kerbWhite: '#f0f0f4',
@@ -100,19 +118,71 @@ const DESERT_NIGHT: VenueStyle = {
   trunk: '#7a6247',
   treeCount: 420,
   tree: 'palm',
-  hemiSky: '#c8d0ff',
-  hemiGround: '#3b3226',
-  hemiIntensity: 1.5,
-  sunColor: '#eef2ff',
-  sunIntensity: 1.4,
-  floodlights: true,
+  hemiGround: '#5a4a36',
 };
 
-const STYLES: Record<string, VenueStyle> = {
-  monza: PARKLAND_DAY,
-  bahrain: DESERT_NIGHT,
+const TIME: Record<TimeOfDay, Omit<VenueStyle, keyof Base | 'time'>> = {
+  day: {
+    night: false,
+    skyTop: '#4f86c6',
+    skyHorizon: '#c3d6e3',
+    sunElevationDeg: 52,
+    sunAzimuthDeg: 35,
+    sunDisc: '#fffbe8',
+    stars: false,
+    fog: '#c3d6e3',
+    fogNear: 300,
+    fogFar: 2200,
+    hemiSky: '#dfe9f3',
+    hemiIntensity: 1.4,
+    sunColor: '#fff6e5',
+    sunIntensity: 1.8,
+    floodlights: false,
+  },
+  golden: {
+    night: false,
+    skyTop: '#33528a',
+    skyHorizon: '#f3a45c',
+    sunElevationDeg: 7,
+    sunAzimuthDeg: 250,
+    sunDisc: '#ffd59a',
+    stars: false,
+    fog: '#e9b48a',
+    fogNear: 250,
+    fogFar: 1900,
+    hemiSky: '#ffd8b4',
+    hemiIntensity: 1.35,
+    sunColor: '#ffb066',
+    sunIntensity: 2.2,
+    floodlights: false,
+  },
+  night: {
+    night: true,
+    skyTop: '#020309',
+    skyHorizon: '#161b33',
+    sunElevationDeg: 60,
+    sunAzimuthDeg: 120,
+    sunDisc: '#000000',
+    stars: true,
+    fog: '#121628',
+    fogNear: 300,
+    fogFar: 1500,
+    // Floodlit: the circuit is lit nearly as brightly as day, with a cool cast.
+    hemiSky: '#c8d0ff',
+    hemiIntensity: 1.55,
+    sunColor: '#eef2ff',
+    sunIntensity: 1.3,
+    floodlights: true,
+  },
 };
 
-export function venueStyle(data: TrackData): VenueStyle {
-  return STYLES[data.id] ?? (data.timeOfDay === 'night' ? DESERT_NIGHT : PARKLAND_DAY);
+const BASES: Record<string, Base> = { monza: PARKLAND, bahrain: DESERT };
+
+export function defaultTimeOfDay(data: TrackData): TimeOfDay {
+  return data.timeOfDay === 'night' ? 'night' : 'day';
+}
+
+export function venueStyle(data: TrackData, time: TimeOfDay = defaultTimeOfDay(data)): VenueStyle {
+  const base = BASES[data.id] ?? (data.timeOfDay === 'night' ? DESERT : PARKLAND);
+  return { ...base, ...TIME[time], time };
 }

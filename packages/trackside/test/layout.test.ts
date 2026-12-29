@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TRACKS, TRACK_IDS } from '@undercut/data';
 import { Track } from '@undercut/sim';
-import { CenterlineField, RUNOFF, buildLayout, type Layout } from '../src';
+import { BRANDS, CenterlineField, RUNOFF, buildLayout, type Layout } from '../src';
 
 const tracks = Object.fromEntries(TRACK_IDS.map((id) => [id, new Track(TRACKS[id])])) as Record<string, Track>;
 const layouts = Object.fromEntries(TRACK_IDS.map((id) => [id, buildLayout(tracks[id]!, { quality: 'high' })])) as Record<
@@ -119,5 +119,44 @@ describe('layout', () => {
   it('low quality places fewer trees than high', () => {
     const low = buildLayout(tracks.monza!, { quality: 'low' });
     expect(low.trees.length).toBeLessThan(layouts.monza!.trees.length);
+  });
+});
+
+describe('venue dressing', () => {
+  it.each(TRACK_IDS)('%s: ad boards run along barriers and rotate through the fictional brands', (id) => {
+    const t = tracks[id]!;
+    const L = layouts[id]!;
+    expect(L.adBoards.length).toBeGreaterThan(10);
+    expect(new Set(L.adBoards.map((a) => a.brand)).size).toBeGreaterThanOrEqual(4);
+    for (const a of L.adBoards) {
+      const len = ((a.to - a.from + t.n) % t.n) * t.step;
+      expect(len).toBeGreaterThan(8);
+      expect(len).toBeLessThan(40);
+      expect(BRANDS[a.brand]).toBeDefined();
+    }
+  });
+
+  it.each(TRACK_IDS)('%s: sausage kerbs sit just beyond the kerb at slow chicanes', (id) => {
+    const t = tracks[id]!;
+    const L = layouts[id]!;
+    for (const s of L.sausages) {
+      expect(s.offset).toBeGreaterThan(t.halfWidth + 1);
+      expect(s.offset).toBeLessThan(t.halfWidth + 4);
+    }
+  });
+
+  it.each(TRACK_IDS)('%s: skid marks lead into heavy-braking corners', (id) => {
+    const L = layouts[id]!;
+    const heavy = L.corners.filter((c) => c.dropKph >= 70);
+    expect(L.skids.length).toBe(heavy.length);
+    for (const s of L.skids) expect(s.length).toBeGreaterThan(60);
+  });
+
+  it('time of day changes the lighting rig: floodlights only at night', () => {
+    const day = buildLayout(tracks.monza!, { quality: 'low', time: 'day' });
+    const night = buildLayout(tracks.monza!, { quality: 'low', time: 'night' });
+    expect(day.floodlights.length).toBe(0);
+    expect(night.floodlights.length).toBeGreaterThan(20);
+    expect(night.style.night).toBe(true);
   });
 });

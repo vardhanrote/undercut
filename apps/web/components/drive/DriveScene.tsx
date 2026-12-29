@@ -4,7 +4,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { AutoDriver } from '@undercut/sim';
-import { buildLayout, type Layout, type Quality } from '@undercut/trackside';
+import { buildLayout, type Layout, type Quality, type TimeOfDay } from '@undercut/trackside';
 import { buildVenue } from '@undercut/trackside/three';
 import type { DriveSession } from '@/lib/game/session';
 import { GreyboxCar, type CarHandle } from './GreyboxCar';
@@ -12,21 +12,21 @@ import { GreyboxCar, type CarHandle } from './GreyboxCar';
 /** sim (x, y, z-up) -> three (x, y-up, z). */
 const toWorld = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 
-/** ?quality=low|medium|high overrides; otherwise low on 4-thread-or-less machines. */
-function pickQuality(): Quality {
-  const q = new URLSearchParams(window.location.search).get('quality');
-  if (q === 'low' || q === 'medium' || q === 'high') return q;
-  return (navigator.hardwareConcurrency ?? 4) <= 4 ? 'low' : 'medium';
-}
-
 function Venue({ session, layout }: { session: DriveSession; layout: Layout }) {
   const venue = useMemo(() => buildVenue(session.track, layout), [session, layout]);
   useEffect(() => () => venue.dispose(), [venue]);
-  useFrame(({ clock }) => {
-    venue.update(clock.elapsedTime);
+  useFrame(({ clock, camera }) => {
+    venue.update(clock.elapsedTime, camera);
     venue.startLights.set(session.getSnapshot().lightsOn);
   });
-  return <primitive object={venue.group} />;
+  // Sunlight comes from where the sky draws the sun.
+  const sun = venue.sunDir.clone().multiplyScalar(800);
+  return (
+    <>
+      <primitive object={venue.group} />
+      <directionalLight position={[sun.x, sun.y, sun.z]} intensity={layout.style.sunIntensity} color={layout.style.sunColor} />
+    </>
+  );
 }
 
 /**
@@ -100,8 +100,8 @@ function Simulation({ session }: { session: DriveSession }) {
   return <GreyboxCar ref={car} />;
 }
 
-export default function DriveScene({ session }: { session: DriveSession }) {
-  const layout = useMemo(() => buildLayout(session.track, { quality: pickQuality() }), [session]);
+export default function DriveScene({ session, quality, time }: { session: DriveSession; quality: Quality; time: TimeOfDay }) {
+  const layout = useMemo(() => buildLayout(session.track, { quality, time }), [session, quality, time]);
   const S = layout.style;
   return (
     <Canvas
@@ -110,10 +110,9 @@ export default function DriveScene({ session }: { session: DriveSession }) {
       camera={{ fov: 58, near: 0.5, far: 3500 }}
       style={{ position: 'absolute', inset: 0 }}
     >
-      <color attach="background" args={[S.sky]} />
+      <color attach="background" args={[S.skyHorizon]} />
       <fog attach="fog" args={[S.fog, S.fogNear, S.fogFar]} />
       <hemisphereLight args={[S.hemiSky, S.hemiGround, S.hemiIntensity]} />
-      <directionalLight position={[300, 500, 200]} intensity={S.sunIntensity} color={S.sunColor} />
       <Venue session={session} layout={layout} />
       <Simulation session={session} />
       <DevFrameHook session={session} />

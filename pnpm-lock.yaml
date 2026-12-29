@@ -215,6 +215,9 @@ importers:
       '@undercut/trackside':
         specifier: workspace:*
         version: link:../../packages/trackside
+      detect-gpu:
+        specifier: ^5.0.70
+        version: 5.0.70
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

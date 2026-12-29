@@ -4,14 +4,26 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { TrackId } from '@undercut/data';
+import { TRACKS } from '@undercut/data';
+import { TIMES_OF_DAY, defaultTimeOfDay, type Quality, type TimeOfDay } from '@undercut/trackside';
+import { detectQuality, loadSetting, saveSetting, type QualitySetting } from '@/lib/game/quality';
 import { DriveSession } from '@/lib/game/session';
 import { Hud } from './Hud';
+import { QualityPicker } from './QualityPicker';
 
 // three.js needs the browser: load the scene on the client only.
 const DriveScene = dynamic(() => import('./DriveScene'), { ssr: false });
 
 export function DriveClient({ trackId }: { trackId: TrackId }) {
   const [session, setSession] = useState<DriveSession | null>(null);
+  const [setting, setSetting] = useState<QualitySetting | null>(null);
+  const [detected, setDetected] = useState<Quality | null>(null);
+  const [time, setTime] = useState<TimeOfDay>(() => defaultTimeOfDay(TRACKS[trackId]));
+
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('time');
+    if (TIMES_OF_DAY.includes(fromUrl as TimeOfDay)) setTime(fromUrl as TimeOfDay);
+  }, []);
 
   useEffect(() => {
     const s = new DriveSession(trackId);
@@ -20,18 +32,33 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
     return () => s.detach();
   }, [trackId]);
 
+  useEffect(() => {
+    setSetting(loadSetting());
+    let live = true;
+    detectQuality().then((q) => live && setDetected(q));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const quality: Quality | null = setting === null ? null : setting === 'auto' ? detected : setting;
+
+  const choose = (next: QualitySetting) => {
+    saveSetting(next);
+    setSetting(next);
+  };
+
   return (
     <main className="fixed inset-0 overflow-hidden bg-carbon">
-      {session && (
+      {session && quality && (
         <>
-          <DriveScene session={session} />
+          {/* Remount the canvas on a preset change: antialiasing is fixed per WebGL context. */}
+          <DriveScene key={quality} session={session} quality={quality} time={time} />
           <Hud session={session} />
         </>
       )}
-      <Link
-        href="/"
-        className="absolute bottom-5 left-4 font-timing text-base text-smoke hover:text-signal md:left-6"
-      >
+      {setting && <QualityPicker setting={setting} detected={detected} onChange={choose} time={time} onTimeChange={setTime} />}
+      <Link href="/" className="absolute bottom-5 left-4 font-timing text-base text-smoke hover:text-signal md:left-6">
         Back to circuits
       </Link>
     </main>

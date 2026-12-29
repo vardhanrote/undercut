@@ -1,6 +1,7 @@
 import { Rng, type Track } from '@undercut/sim';
 import { CenterlineField } from './field';
-import { venueStyle, type VenueStyle } from './style';
+import { BRANDS } from './brands';
+import { venueStyle, type TimeOfDay, type VenueStyle } from './style';
 
 export type Quality = 'low' | 'medium' | 'high';
 
@@ -82,6 +83,22 @@ export interface CornerInfo {
   turn: Side;
 }
 
+export interface AdBoard {
+  from: number;
+  to: number;
+  side: Side;
+  /** Index into BRANDS. */
+  brand: number;
+}
+
+export interface SkidZone {
+  /** Start distance (m) and length of the braking marks. */
+  s: number;
+  length: number;
+  /** Lateral offset (m, + = left) of the car's centre line through the zone. */
+  offset: number;
+}
+
 export interface Layout {
   style: VenueStyle;
   quality: Quality;
@@ -97,6 +114,9 @@ export interface Layout {
   floodlights: Prop[];
   trees: Tree[];
   terrain: Terrain;
+  adBoards: AdBoard[];
+  sausages: Prop[];
+  skids: SkidZone[];
 }
 
 const TREE_SHARE: Record<Quality, number> = { low: 0.3, medium: 0.6, high: 1 };
@@ -221,11 +241,11 @@ function* span(t: Track, from: number, to: number) {
   for (let k = 0; k <= len; k++) yield t.wrap(from + k);
 }
 
-export function buildLayout(track: Track, opts: { quality: Quality }): Layout {
+export function buildLayout(track: Track, opts: { quality: Quality; time?: TimeOfDay }): Layout {
   const t = track;
   const n = t.n;
   const hw = t.halfWidth;
-  const style = venueStyle(t.data);
+  const style = venueStyle(t.data, opts.time);
   const field = new CenterlineField(t);
   const sides: Record<Side, SideLayout> = { left: emptySide(n), right: emptySide(n) };
   const clearance = computeClearance(t, field);
@@ -441,6 +461,31 @@ export function buildLayout(track: Track, opts: { quality: Quality }): Layout {
     trees.push({ x, y, z: heightAt(x, y), scale: rng.range(0.75, 1.35), variant: Math.floor(rng.next() * style.foliage.length) });
   }
 
+  // --- Advertising hoardings: 12 m panels along the barriers, brands rotating. ---
+  const adBoards: AdBoard[] = [];
+  const panel = Math.max(4, Math.round(12 / t.step));
+  for (const side of ['left', 'right'] as const) {
+    const S = sides[side];
+    let k = 0;
+    for (let i = 0; i + panel < n; i += panel + 1) {
+      const ok = (j: number) => S.barrierKind[j] !== BARRIER.pitWall && S.barrier[j]! < S.clearance[j]! - 2;
+      if (!ok(i) || !ok(i + panel)) continue;
+      adBoards.push({ from: i, to: i + panel, side, brand: (hashString(`${t.data.id}${side}`) + k++) % BRANDS.length });
+    }
+  }
+
+  // --- Sausage kerbs behind the apex kerb at slow chicanes, to stop corner cutting. ---
+  const sausages: Prop[] = [];
+  for (const c of corners) {
+    if (c.minKph > 130 || c.dropKph < 100) continue;
+    for (let k = -2; k <= 2; k++) sausages.push({ s: t.wrapS(c.s + k * 4), side: c.turn, offset: hw + KERB_WIDTH + 0.9 });
+  }
+
+  // --- Skid marks: the braking zone before each heavy stop, on the outside line. ---
+  const skids: SkidZone[] = corners
+    .filter((c) => c.dropKph >= 70)
+    .map((c) => ({ s: t.wrapS(c.s - 200), length: 150, offset: sign(other(c.turn)) * hw * 0.45 }));
+
   return {
     style,
     quality: opts.quality,
@@ -456,5 +501,8 @@ export function buildLayout(track: Track, opts: { quality: Quality }): Layout {
     floodlights,
     trees,
     terrain,
+    adBoards,
+    sausages,
+    skids,
   };
 }

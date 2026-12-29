@@ -24,6 +24,7 @@ function buildStands(t: Track, L: Layout, gb: GeometryBuilder) {
   const concrete = col(S.concrete);
   const roof = col(S.roof);
   const people: { m: THREE.Matrix4; c: THREE.Color }[] = [];
+  const flags: { m: THREE.Matrix4; c: THREE.Color }[] = [];
   const share = CROWD_SHARE[L.quality];
   const palette = CROWD_COLOURS.map(col);
   const seg = 8;
@@ -46,7 +47,14 @@ function buildStands(t: Track, L: Layout, gb: GeometryBuilder) {
           const pz = z - Math.sin(yaw) * p;
           const m = new THREE.Matrix4().makeRotationY(yaw + (sg > 0 ? 0 : Math.PI));
           m.setPosition(px, y + h + 0.42, pz);
-          people.push({ m, c: palette[Math.floor(hash(i * 7 + r * 3 + p) * palette.length)]! });
+          const c = palette[Math.floor(hash(i * 7 + r * 3 + p) * palette.length)]!;
+          people.push({ m, c });
+          // About one in twenty-five waves a flag.
+          if (L.quality !== 'low' && hash(i * 3.3 + r * 5.1 + p * 2.7) < 0.04) {
+            const fm = m.clone();
+            fm.setPosition(px, y + h + 1.45, pz);
+            flags.push({ m: fm, c: palette[Math.floor(hash(i + r + p * 3) * palette.length)]! });
+          }
         }
       }
       // Back wall, roof and columns.
@@ -65,16 +73,24 @@ function buildStands(t: Track, L: Layout, gb: GeometryBuilder) {
   const geo = new THREE.PlaneGeometry(0.45, 0.85);
   const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   const time = { value: 0 };
+  const night = { value: L.style.night ? 1 : 0 };
   if (L.quality !== 'low') {
-    // Each spectator bobs on their own rhythm: cheap, all on the GPU.
+    // Each spectator bobs on their own rhythm; at night, phone and camera flashes pop.
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = time;
+      shader.uniforms.uNight = night;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;')
+        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vFlash;')
         .replace(
           '#include <begin_vertex>',
-          '#include <begin_vertex>\nfloat ph = float(gl_InstanceID) * 1.618;\ntransformed.y += max(0.0, sin(uTime * (3.0 + mod(ph, 3.0)) + ph)) * 0.12;',
+          `#include <begin_vertex>
+          float ph = float(gl_InstanceID) * 1.618;
+          transformed.y += max(0.0, sin(uTime * (3.0 + mod(ph, 3.0)) + ph)) * 0.12;
+          vFlash = step(0.9985, fract(sin(float(gl_InstanceID) * 12.9898 + floor(uTime * 8.0) * 78.233) * 43758.5453));`,
         );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vFlash;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(vFlash * uNight * 4.0);');
     };
   }
   const crowd = new THREE.InstancedMesh(geo, mat, people.length);
@@ -84,7 +100,29 @@ function buildStands(t: Track, L: Layout, gb: GeometryBuilder) {
   });
   crowd.instanceMatrix.needsUpdate = true;
   if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
-  return { crowd, time };
+
+  // Flags on short poles, rippling: the free edge sways more than the edge at the pole.
+  const flagGeo = new THREE.PlaneGeometry(0.9, 0.55, 4, 1).translate(0.45, 0, 0);
+  const flagMat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  flagMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = time;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      float fp = float(gl_InstanceID) * 2.399;
+      float sway = sin(uTime * 5.0 + fp + position.x * 4.0) * position.x;
+      transformed.z += sway * 0.35;
+      transformed.x += sin(uTime * 1.3 + fp) * 0.15;`,
+    );
+  };
+  const flagMesh = new THREE.InstancedMesh(flagGeo, flagMat, flags.length);
+  flags.forEach((f, k) => {
+    flagMesh.setMatrixAt(k, f.m);
+    flagMesh.setColorAt(k, f.c);
+  });
+  flagMesh.instanceMatrix.needsUpdate = true;
+  if (flagMesh.instanceColor) flagMesh.instanceColor.needsUpdate = true;
+  return { crowd, flags: flagMesh, time };
 }
 
 /** Pit lane surface, pit building with garages and the start/finish gantry structure. */
@@ -103,6 +141,21 @@ function buildPits(t: Track, L: Layout, gb: GeometryBuilder, ground: GeometryBui
   const to = t.indexAt(p.sTo + 40);
   strip(ground, t, { a: () => sg * (hw + 2.5), b: () => sg * p.offset, ha: () => -0.02, from, to, color: () => col(S.asphalt) });
   strip(ground, t, { a: () => sg * (hw + 6.2), b: () => sg * (hw + 6.5), ha: () => -0.01, from, to, color: () => col(S.line) });
+  // Pit entry and exit: the lane peels away from the track edge, bounded by a solid white line.
+  const blend = (i: number, startI: number, len: number, rising: boolean) => {
+    const k = ((i - startI + t.n) % t.n) / len;
+    const u = Math.min(1, Math.max(0, rising ? k : 1 - k));
+    return u * u * (3 - 2 * u);
+  };
+  const entryLen = Math.round(160 / t.step);
+  const entryFrom = t.wrap(from - entryLen);
+  const exitTo = t.wrap(to + entryLen);
+  const laneEdge = (i: number, startI: number, rising: boolean) => sg * (hw + 0.3 + 2.2 * blend(i, startI, entryLen, rising));
+  strip(ground, t, { a: () => sg * hw, b: (i) => sg * (hw + 0.4 + (p.offset - hw) * blend(i, entryFrom, entryLen, true)), ha: () => -0.02, from: entryFrom, to: from, color: () => col(S.asphalt) });
+  strip(ground, t, { a: () => sg * hw, b: (i) => sg * (hw + 0.4 + (p.offset - hw) * blend(i, to, entryLen, false)), ha: () => -0.02, from: to, to: exitTo, color: () => col(S.asphalt) });
+  strip(ground, t, { a: (i) => laneEdge(i, entryFrom, true) - sg * 0.15, b: (i) => laneEdge(i, entryFrom, true) + sg * 0.15, ha: () => -0.005, from: entryFrom, to: from, color: () => col(S.line) });
+  strip(ground, t, { a: (i) => laneEdge(i, to, false) - sg * 0.15, b: (i) => laneEdge(i, to, false) + sg * 0.15, ha: () => -0.005, from: to, to: exitTo, color: () => col(S.line) });
+
   const seg = 6;
   for (let s = p.sFrom; s < p.sTo; s += seg) {
     const i = t.indexAt(s);
@@ -117,6 +170,19 @@ function buildPits(t: Track, L: Layout, gb: GeometryBuilder, ground: GeometryBui
     const [ax, ay, az] = at(p.offset + 0.7);
     gb.box(ax, ay + 4.95, az, seg + 0.02, 0.3, 0.25, yaw, accent);
   }
+  // Podium on the pit building roof, overlooking the start/finish straight.
+  const mi = t.indexAt((p.sFrom + p.sTo) / 2);
+  const myaw = Math.atan2(t.ty[mi]!, t.tx[mi]!);
+  const [px, py, pz] = trackPoint(t, mi, sg * (p.offset + 3), 0);
+  gb.box(px, py + 8.1, pz, 14, 0.4, 6, myaw, col('#15151e'), col('#2a2a35')); // balcony
+  const step = (along: number, height: number, colour: string) => {
+    const x = px + Math.cos(myaw) * along;
+    const z = pz - Math.sin(myaw) * along;
+    gb.box(x, py + 8.3 + height / 2, z, 2.2, height, 1.8, myaw, col(colour), col('#f4f4f6'));
+  };
+  step(0, 1.2, '#e8002d');
+  step(-2.4, 0.8, '#2a2a35');
+  step(2.4, 0.5, '#2a2a35');
 }
 
 export interface StartLightRig {
@@ -286,6 +352,6 @@ export function buildStructures(t: Track, L: Layout) {
     ground.build(),
     new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
   );
-  const objects: THREE.Object3D[] = [solid, groundMesh, stands.crowd, marshals, lights.group, ...buildFloodlights(t, L), ...(buildBoards(t, L) ?? [])];
+  const objects: THREE.Object3D[] = [solid, groundMesh, stands.crowd, stands.flags, marshals, lights.group, ...buildFloodlights(t, L), ...(buildBoards(t, L) ?? [])];
   return { objects, lights, crowdTime: stands.time };
 }
