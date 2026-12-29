@@ -122,27 +122,34 @@ Agents built on LLMs are too slow to steer a car, so the system works at three s
 
 ### 2.3 The live pit crew (LangGraph.js)
 
+As built in Week 5. The supervisor's routing is **code, not an LLM**: the tactical event decides which specialists to ask (fast, free, testable), and they run **in parallel** (LangGraph `Send`). The Rival Analyst and Driving Coach join in Week 7.
+
 ```mermaid
 flowchart TD
-  EV["Race event + state snapshot"] --> RE{"Race Engineer\n(supervisor)"}
-  RE -->|"route"| ST["Strategist"]
-  RE -->|"route"| TE["Tyre and Energy Engineer"]
-  RE -->|"route"| RA["Rival Analyst"]
-  RE -->|"route"| CO["Driving Coach"]
-  ST --> RE
-  TE --> RE
-  RA --> RE
-  CO --> RE
-  RE --> RB["Radio Gate\npriority, de-dup, budget"]
-  RB --> OUT["Radio message (SSE) -> speech"]
-  RE --> MEM[("Memory\nrace log + driver profile")]
+  TL["Tactical layer (browser, 2 Hz)\nTriggerEngine -> event"] -->|"POST /api/radio\n(budget check)"| RR["engineerRoute\n(code: event -> specialists)"]
+  RR -->|"Send, in parallel"| ST["Strategist\nGemini, 8 s (3 s urgent)"]
+  RR -->|"Send, in parallel"| TE["Tyre and Energy\nGroq, 2 s"]
+  RR -->|"nothing to ask"| ES
+  ST --> ES["engineerSpeak\nGroq, 2 s + guard rails"]
+  TE --> ES
+  ES -->|"SSE: thoughts, radio, done"| RG["Radio Gate (browser)\npriority, de-dup, 2 per lap"]
+  RG --> OUT["Radio card + speech"]
+  RA["Rival Analyst (Week 7)"] -.-> ES
+  CO["Driving Coach (Week 7)"] -.-> ES
 ```
+
+**How it stays up on free tiers** (each step falls back to the next):
+1. Every node has a rule-based fallback; the engineer always has a correct draft line from the basic engineer.
+2. Guard rails on the engineer's line: at most 18 words and 3 figures, must say "Box" when the strategist boxes, and priority always comes from the tactical event, never the model.
+3. The model gateway rotates through several models per provider (Groq: `gpt-oss-20b`, `gpt-oss-120b`, `qwen3.8-27b`; Gemini: `3.5-flash-lite`, `3.1-flash-lite`) and benches a model that hits a limit: until the next UTC day for daily limits, a minute for per-minute ones.
+4. Budget: 30 crew calls per visitor session in 30 minutes, 250 a day site-wide (Upstash). Past either, the radio card says "basic engineer".
+5. Every crew call is traced in Langfuse (one trace per event: routing, each specialist, each model call).
 
 | Agent | Job | Tools (typed functions) | Output |
 |---|---|---|---|
 | **Race Engineer** (supervisor) | Picks which specialists to ask, merges their views, decides **whether anything is worth saying** | `route()`, `read_race_log()`, `driver_profile()` | One short radio message, or nothing |
 | **Strategist** | Pit timing, compound choice, safety-car-style reactions | `simulate_strategy(options)` (runs the **headless sim** across N seeds), `pit_loss(track)` | Ranked strategies with expected finishing position and confidence |
-| **Tyre and Energy Engineer** | Tyre wear and grip forecast, 2026-style harvest/deploy plan per straight | `tyre_forecast()` (curves calibrated on FastF1), `energy_plan(lap)` | Lap-by-lap tyre life; where to deploy and where to harvest |
+| **Tyre and Energy Engineer** | Tyre wear and grip forecast, 2026-style harvest/deploy plan per straight | `tyre_forecast()` (curves calibrated on OpenF1 laps), `energy_plan(lap)` | Lap-by-lap tyre life; where to deploy and where to harvest |
 | **Rival Analyst** | Models **what each rival's strategist will do** from what it observed (tyre age, pace drop, gaps) | `rival_history()`, `predict_rival_pit(rival)` | "Car 4 is likely to pit within 2 laps (0.7)". Scored against what really happened. |
 | **Driving Coach** | Live tips for each corner, compared with a reference lap | `corner_delta(corner)`, `reference_trace(corner)` | "Brake 8 m later into Turn 4" |
 | **Radio Gate** (code, not an LLM) | At most about 2 messages per lap, urgent first, drops duplicates, interrupts for safety | n/a | The message queue |
@@ -234,6 +241,7 @@ FastF1 gives the line cars actually drove, not the track edges, so **track width
 - **Cache** answers to common debrief questions; choose the fast model for radio.
 - A **recorded "watch a demo race"** replay, so the page is impressive even when quotas run out.
 - Free-tier limits change. **Check them again when the project kicks off.**
+- **Measured in December 2026** (Week 5): Groq's free tier allows **100 requests a day per model** (and 8,000 tokens a minute); Gemini Flash-Lite limits requests per minute and sometimes returns "high demand". `llama-3.3-70b` and Gemini 2.5 are no longer offered to new accounts. Hence the model rotation and the 250-a-day site cap in §2.3; a full 10-lap race uses roughly 10 to 15 crew calls.
 
 ---
 
@@ -362,6 +370,7 @@ FastF1 gives the line cars actually drove, not the track edges, so **track width
 
 | Eval | How | Target |
 |---|---|---|
+| **Engineer radio** (Week 5) | 12 fixed race situations run through the live crew; each line checked in code: box calls and false box calls, car ahead vs behind, unknown or misused driver codes, invented numbers, length, priority. `pnpm --filter @undercut/evals run eval -- --suite engineer` | 100% (12/12 on 30 Dec 2026) |
 | **Strategy scenarios** | 30 scripted, deterministic race situations with known best calls; run in CI with real LLM calls (on a schedule) | ≥ 80% optimal or near-optimal |
 | **Rival prediction** | Predicted rival pit lap vs actual, over 50 simulated races | Report accuracy within ±1 lap |
 | **Radio quality** | An LLM judge scores brevity, correctness and usefulness, on a rubric | Tracked over time |
@@ -415,6 +424,7 @@ The higher visual bar adds about 2 weeks.
 | 8 | Garage Setup Engineer (animated car), What-If Engine, pit-wall view | Watch the agent tune the car by itself |
 | 9 | Steward with RAG, Broadcast Lab, eval suite in CI, Engineering page | Rule on an incident; detect cars in a real clip |
 | 10 | Performance pass on your laptop, polish, **cinematic video rendered at Ultra**, README, blog post | Launch |
+| | **Progress:** weeks 1 to 4 are live. Week 5 is on the `week-5/pit-crew` branch (preview deploys), with pit stops and 5/10/15-lap races added so strategy matters. | |
 | Stretch | Race Replay Lab on OpenF1: the Shadow Pit Wall predicts real teams' pit stops from past races | |
 
 ---
