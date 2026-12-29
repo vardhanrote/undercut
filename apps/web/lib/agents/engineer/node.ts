@@ -1,0 +1,64 @@
+import { computeFeatures } from '@/lib/tactical/features';
+import type { ModelGateway } from '../models';
+import type { CrewNode, CrewUpdate } from '../state';
+import { RADIO_TIMEOUT_MS } from '../tyreEnergy/node';
+import { ENGINEER_PROMPT_V1 } from './prompt';
+import { EngineerOutputSchema } from './schema';
+import { engineerFallback, route, words } from './tools';
+
+const RANK = { urgent: 0, normal: 1, info: 2 } as const;
+
+/** Supervisor, first half: look at the event and pick the specialists. */
+export const engineerRoute: CrewNode = async (state) => {
+  const features = computeFeatures(state.view);
+  const consult = route(state.event, state.view, features);
+  return {
+    features,
+    consult,
+    thoughts: [{ agent: 'engineer', text: consult.length ? `Asking ${consult.join(' and ')} about ${state.event.type}` : `Handling ${state.event.type} myself`, source: 'rules', ms: 0 }],
+  };
+};
+
+/** Supervisor, second half: merge the specialists' views and decide what the driver hears. */
+export function engineerSpeak(models: ModelGateway): CrewNode {
+  return async (state, config): Promise<CrewUpdate> => {
+    const t0 = Date.now();
+    const { event, view, features, reports } = state;
+    const draft = engineerFallback(event, view, features, reports);
+    const mustBox = reports.strategist?.call === 'box_this_lap' && reports.strategist.compound ? reports.strategist.compound : null;
+    let line = draft;
+    let source = 'rules';
+    if (models.available && draft) {
+      try {
+        const r = await models.structured({
+          job: 'radio',
+          schema: EngineerOutputSchema,
+          system: ENGINEER_PROMPT_V1,
+          user: JSON.stringify({
+            event: { type: event.type, ...event.detail },
+            situation: { lap: view.lap, totalLaps: view.totalLaps, position: view.position, ahead: view.ahead, behind: view.behind, tyre: view.tyre.compound },
+            reports,
+            draft: draft.text,
+          }),
+          timeoutMs: RADIO_TIMEOUT_MS,
+          runName: 'engineer',
+          callbacks: config?.callbacks,
+        });
+        const o = r.value;
+        // Guard rails: short, keeps the box call, never quieter than the event.
+        const ok = words(o.text) <= 18 && (!mustBox || /box/i.test(o.text));
+        if (ok) {
+          line = o.say ? { text: o.text.trim(), priority: RANK[o.priority] <= RANK[event.priority] ? o.priority : event.priority } : null;
+          source = r.model;
+        }
+      } catch {
+        /* keep the draft */
+      }
+    }
+    const radio = line ? { text: line.text, priority: line.priority, key: event.key, source: source === 'rules' ? ('basic' as const) : ('agent' as const), box: mustBox } : null;
+    return {
+      radio,
+      thoughts: [{ agent: 'engineer', text: radio ? `Radio: "${radio.text}"` : 'Nothing worth saying', source, ms: Date.now() - t0 }],
+    };
+  };
+}

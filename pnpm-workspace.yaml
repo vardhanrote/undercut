@@ -5,3 +5,9 @@ packages:
 allowBuilds:
   sharp: false
   unrs-resolver: false
+
+minimumReleaseAgeExclude:
+  - '@langfuse/core@6.3.0'
+  - '@langfuse/langchain@6.3.0'
+  - '@langfuse/otel@6.3.0'
+  - '@langfuse/tracing@6.3.0'

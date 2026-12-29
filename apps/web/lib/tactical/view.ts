@@ -66,3 +66,30 @@ export const TacticalViewSchema = z.object({
 
 export type TacticalView = z.infer<typeof TacticalViewSchema>;
 export type FieldCar = z.infer<typeof FieldCarSchema>;
+
+/** A trigger event as sent to /api/radio (see triggers.ts for the producer). */
+export const TacticalEventSchema = z.object({
+  type: z.enum([
+    'lap',
+    'finalLap',
+    'cliffSoon',
+    'pitWindow',
+    'boxNow',
+    'gapAhead',
+    'gapBehind',
+    'energyCritical',
+    'gainedPlace',
+    'lostPlace',
+    'contact',
+    'trackLimits',
+    'rivalPitted',
+    'pitIn',
+    'pitOut',
+    'start',
+    'finish',
+  ]),
+  priority: z.enum(['urgent', 'normal', 'info']),
+  key: z.string().max(80),
+  at: z.number(),
+  detail: z.record(z.string(), z.union([z.string().max(60), z.number()])),
+});
