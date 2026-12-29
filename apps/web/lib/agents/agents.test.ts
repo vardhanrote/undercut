@@ -166,6 +166,11 @@ describe('engineer node', () => {
     expect(out.radio).toBeNull();
   });
 
+  it('keeps the event priority even when the model raises it', async () => {
+    const out = await engineerSpeak(mockModel({ engineer: { say: true, text: 'P5, VAR 2.1 ahead.', priority: 'urgent' } }))(state(view(), ev('lap', 'info', { lap: 5 })));
+    expect(out.radio?.priority).toBe('info');
+  });
+
   it('never lowers the priority of an urgent event', async () => {
     const out = await engineerSpeak(mockModel({ engineer: { say: true, text: 'Contact with VAR, check the wing.', priority: 'info' } }))(
       state(view(), ev('contact', 'urgent', { with: 'VAR' })),

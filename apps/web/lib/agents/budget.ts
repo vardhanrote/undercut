@@ -9,10 +9,14 @@ import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 
 /** Crew calls per session in a 30-minute window: about a 15-lap race's worth. */
-export const SESSION_LIMIT = 45;
+export const SESSION_LIMIT = 30;
 const SESSION_WINDOW_MS = 30 * 60 * 1000;
-/** Crew calls per day across the site, on the server's own keys. */
-export const DAILY_LIMIT = 1500;
+/**
+ * Crew calls per day across the site, on the server's own keys. One crew call makes one or
+ * two model calls; the free tiers give roughly 300 Groq requests a day (100 per model, three
+ * models) plus Gemini's per-minute allowance, so keep well inside that.
+ */
+export const DAILY_LIMIT = 250;
 
 export interface BudgetResult {
   ok: boolean;
