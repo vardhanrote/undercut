@@ -90,3 +90,26 @@ export const TEAMS: readonly Team[] = [
     pace: 0.35,
   },
 ];
+
+/** The player's seat: always car 0, whatever team they pick. */
+export const PLAYER_DRIVER: Team['driver'] = { first: 'You', last: 'Player', code: 'YOU', number: 1 };
+
+/** Drives the house car when the player picks another team. */
+export const HOUSE_RESERVE: Team['driver'] = { first: 'Rhys', last: 'Calder', code: 'CAL', number: 27 };
+
+export function isTeamId(id: string): boolean {
+  return TEAMS.some((t) => t.id === id);
+}
+
+/**
+ * The grid for a race, player first. The player takes the chosen team's car and colours; that
+ * team's driver sits out, and the house team (if not chosen) runs its reserve driver at the
+ * pace of the team the player took, so the spread of the field stays the same.
+ */
+export function buildField(teamId: string): Team[] {
+  const chosen = TEAMS.find((t) => t.id === teamId) ?? TEAMS.find((t) => t.id === PLAYER_TEAM_ID)!;
+  const others = TEAMS.filter((t) => t.id !== chosen.id).map((t) =>
+    t.id === PLAYER_TEAM_ID ? { ...t, driver: HOUSE_RESERVE, pace: chosen.pace } : t,
+  );
+  return [{ ...chosen, driver: PLAYER_DRIVER }, ...others];
+}

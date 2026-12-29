@@ -13,5 +13,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: '/drive/:track',
+  matcher: ['/drive/:track', '/race/:track'],
 };

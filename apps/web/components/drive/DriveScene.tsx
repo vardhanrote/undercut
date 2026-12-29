@@ -10,7 +10,7 @@ import { CameraRig } from '@/lib/game/camera';
 import type { DriveSession } from '@/lib/game/session';
 import { Cars } from './Cars';
 
-function Venue({ session, layout }: { session: DriveSession; layout: Layout }) {
+export function Venue({ session, layout }: { session: DriveSession; layout: Layout }) {
   const venue = useMemo(() => buildVenue(session.track, layout), [session, layout]);
   useEffect(() => () => venue.dispose(), [venue]);
   useFrame(({ clock, camera }) => {

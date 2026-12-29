@@ -44,10 +44,10 @@ export function CircuitPicker() {
               </dl>
             </div>
             <Link
-              href={`/drive/${id}`}
+              href={`/race/${id}`}
               className="speed-cut inline-flex h-12 items-center bg-signal px-7 font-timing text-lg font-semibold text-carbon transition-colors duration-[var(--dur-wipe)] hover:bg-red hover:text-signal"
             >
-              Drive {SHORT[id] ?? t.name}
+              Race at {SHORT[id] ?? t.name}
             </Link>
           </li>
         );

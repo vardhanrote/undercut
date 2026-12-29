@@ -16,7 +16,7 @@ const toWorld = (x: number, y: number, z: number, out = new THREE.Vector3()) => 
 
 /** Loads the car model once per page; every scene shares it. */
 let modelPromise: Promise<CarModel> | null = null;
-function useCarModel() {
+export function useCarModel() {
   const [model, setModel] = useState<CarModel | null>(null);
   useEffect(() => {
     let alive = true;
@@ -30,7 +30,7 @@ function useCarModel() {
 }
 
 /** A soft studio reflection for car paint on Medium and High. Built once per canvas. */
-function useEnvMap(enabled: boolean) {
+export function useEnvMap(enabled: boolean) {
   const gl = useThree((s) => s.gl);
   const env = useMemo(() => {
     if (!enabled) return null;

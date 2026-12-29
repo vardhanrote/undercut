@@ -1,4 +1,4 @@
-import { TEAMS, TRACKS, type Team, type TrackId } from '@undercut/data';
+import { PLAYER_TEAM_ID, TRACKS, buildField, type Team, type TrackId } from '@undercut/data';
 import {
   ENERGY,
   NO_INPUT,
@@ -115,9 +115,16 @@ export interface Pose {
 
 const LIGHT_INTERVAL = 0.9;
 const HUD_HZ = 15;
-export const RACE_LAPS = 5;
-/** Player (car 0) starts sixth; the AI line up by pace, as if after qualifying. */
-const GRID = [1, 2, 3, 4, 5, 0, 6, 7];
+import { RACE_LAPS } from './constants';
+export { RACE_LAPS };
+/** The player (car 0) starts sixth; the AI line up by pace, as if after qualifying. */
+const PLAYER_SLOT = 5;
+
+function gridFor(teams: readonly Team[]): number[] {
+  const ai = teams.map((t, id) => ({ id, pace: t.pace })).slice(1).sort((a, b) => b.pace - a.pace).map((x) => x.id);
+  ai.splice(PLAYER_SLOT, 0, 0);
+  return ai;
+}
 const COMPOUNDS: Compound[] = ['medium', 'medium', 'soft', 'hard', 'medium', 'soft', 'medium', 'hard'];
 
 function lerpAngle(a: number, b: number, t: number) {
@@ -140,7 +147,8 @@ export class DriveSession {
   cameraMode: CameraMode = loadCameraMode();
   /** Dev/testing only: when set, replaces keyboard input (e.g. an AutoDriver autopilot). */
   controlOverride: (() => Controls) | null = null;
-  readonly teams: readonly Team[] = TEAMS;
+  /** The field, player first (car id = index). */
+  readonly teams: readonly Team[];
   readonly totalLaps: number;
   private readonly rivals: (RivalDriver | null)[];
   private lightsClock = 0;
@@ -161,18 +169,22 @@ export class DriveSession {
   private lastPos = new Map<number, number>();
   private moved = new Map<number, { dir: 'up' | 'down'; until: number }>();
 
-  constructor(readonly trackId: TrackId) {
+  constructor(
+    readonly trackId: TrackId,
+    teamId: string = PLAYER_TEAM_ID,
+  ) {
+    this.teams = buildField(teamId);
     this.track = new Track(TRACKS[trackId]);
     this.totalLaps = RACE_LAPS;
     this.race = new Race(this.track, {
       seed: 1,
-      carCount: TEAMS.length,
+      carCount: this.teams.length,
       laps: RACE_LAPS,
-      grid: GRID,
+      grid: gridFor(this.teams),
       compounds: COMPOUNDS,
       wearScale: 15 / RACE_LAPS, // about half a medium's life over the race
     });
-    this.rivals = this.race.cars.map((c) => (c.id === 0 ? null : new RivalDriver(this.track, c.params, { pace: TEAMS[c.id]!.pace })));
+    this.rivals = this.race.cars.map((c) => (c.id === 0 ? null : new RivalDriver(this.track, c.params, { pace: this.teams[c.id]!.pace })));
     this.minis = new MiniSectors(this.track.length);
     this.battles = new BattleTracker(this.track.data.reference.lapTimeS);
     this.prev = this.race.cars.map(({ state: s }) => ({ x: s.x, y: s.y, z: s.z, heading: s.heading }));
@@ -210,6 +222,13 @@ export class DriveSession {
     saveCameraMode(this.cameraMode);
     this.cameraCut = true;
     this.publish(true);
+  }
+
+  /** Skip the start sequence and race at once (the landing page's background race). */
+  startNow() {
+    this.phase = 'racing';
+    this.startTime = this.race.time;
+    this.acc = 0;
   }
 
   private resetToTrack() {
@@ -282,7 +301,7 @@ export class DriveSession {
   }
 
   private code(id: number) {
-    return TEAMS[id]!.driver.code;
+    return this.teams[id]!.driver.code;
   }
 
   private onEvent(e: SimEvent) {
@@ -355,7 +374,7 @@ export class DriveSession {
       id: c.id,
       position: c.position,
       code: this.code(c.id),
-      colour: TEAMS[c.id]!.livery.primary,
+      colour: this.teams[c.id]!.livery.primary,
       gap: this.gapText(c, leader),
       compound: c.tyres.compound,
       isPlayer: c.id === 0,
@@ -424,7 +443,7 @@ export class DriveSession {
     const bt = this.battles.update(a, b, this.race.time);
     const row = (x: typeof bt.ahead): BattleRow | null =>
       x && x.gap < 1
-        ? { position: x.position, code: this.code(x.id), colour: TEAMS[x.id]!.livery.primary, gap: x.gap, closing: x.closing }
+        ? { position: x.position, code: this.code(x.id), colour: this.teams[x.id]!.livery.primary, gap: x.gap, closing: x.closing }
         : null;
     const card = { ahead: row(bt.ahead), behind: row(bt.behind) };
     return card.ahead || card.behind ? card : null;
@@ -443,7 +462,7 @@ export class DriveSession {
     const race = this.race;
     const winner = race.cars[race.classification[0]!]!;
     return race.order().map((c, i) => {
-      const team = TEAMS[c.id]!;
+      const team = this.teams[c.id]!;
       let time = 'Running';
       if (c.finished && c.finishTime !== null) {
         const lapsDown = c.timing.lap - 1 < this.totalLaps ? this.totalLaps - (c.timing.lap - 1) : 0;

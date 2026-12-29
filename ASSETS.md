@@ -14,3 +14,4 @@ Every asset or data file that ships with UNDERCUT and wasn't made for the projec
 - **Venue geometry** (barriers, stands, pit building, gantry, trees): generated procedurally from the track data.
 - **The car** (`apps/web/public/cars/car.glb`): an original single-seater modelled for UNDERCUT by the script `packages/car/blender/build_car.py` in Blender (free, GPL; the tool's licence does not apply to what it makes). Rebuild with `pnpm --filter @undercut/car build:model`.
 - **Teams, drivers and liveries** (`packages/data/src/teams.ts`): invented names and colour schemes. Not real teams or drivers.
+- **Race sound** (`apps/web/lib/game/audio.ts`): engine, gear shifts, tyre squeal, crowd and start-light tones are synthesised live with the Web Audio API. No audio files.
