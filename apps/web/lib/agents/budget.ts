@@ -45,8 +45,10 @@ let limiters: { session: Limiter; daily: Limiter; store: 'upstash' | 'memory' } 
 
 function getLimiters() {
   if (limiters) return limiters;
-  const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+  // The Vercel Marketplace may add a custom prefix (this project uses UNDERCUT_BUDGET_).
+  const env = process.env;
+  const url = env.UNDERCUT_BUDGET_KV_REST_API_URL ?? env.KV_REST_API_URL ?? env.UPSTASH_REDIS_REST_URL;
+  const token = env.UNDERCUT_BUDGET_KV_REST_API_TOKEN ?? env.KV_REST_API_TOKEN ?? env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) {
     const redis = new Redis({ url, token });
     limiters = {
