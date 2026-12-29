@@ -2,7 +2,7 @@ import { computeFeatures } from '@/lib/tactical/features';
 import type { ModelGateway } from '../models';
 import type { CrewNode, CrewUpdate } from '../state';
 import { RADIO_TIMEOUT_MS } from '../tyreEnergy/node';
-import { ENGINEER_PROMPT_V1 } from './prompt';
+import { ENGINEER_PROMPT_V2 } from './prompt';
 import { EngineerOutputSchema } from './schema';
 import { engineerFallback, route, words } from './tools';
 
@@ -33,7 +33,7 @@ export function engineerSpeak(models: ModelGateway): CrewNode {
         const r = await models.structured({
           job: 'radio',
           schema: EngineerOutputSchema,
-          system: ENGINEER_PROMPT_V1,
+          system: ENGINEER_PROMPT_V2,
           user: JSON.stringify({
             event: { type: event.type, ...event.detail },
             situation: { lap: view.lap, totalLaps: view.totalLaps, position: view.position, ahead: view.ahead, behind: view.behind, tyre: view.tyre.compound },
@@ -46,7 +46,9 @@ export function engineerSpeak(models: ModelGateway): CrewNode {
         });
         const o = r.value;
         // Guard rails: short, keeps the box call, never quieter than the event.
-        const ok = words(o.text) <= 18 && (!mustBox || /box/i.test(o.text));
+        // More than three figures in one line reads as a data dump: keep the draft instead.
+        const figures = o.text.match(/\d+(?:\.\d+)?/g)?.length ?? 0;
+        const ok = words(o.text) <= 18 && figures <= 3 && (!mustBox || /box/i.test(o.text));
         if (ok) {
           line = o.say ? { text: o.text.trim(), priority: RANK[o.priority] <= RANK[event.priority] ? o.priority : event.priority } : null;
           source = r.model;

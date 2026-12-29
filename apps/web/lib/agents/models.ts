@@ -45,7 +45,7 @@ export const NO_MODELS: ModelGateway = {
 };
 
 export function modelName(p: Provider): string {
-  return p === 'groq' ? (process.env.UNDERCUT_GROQ_MODEL ?? 'llama-3.3-70b-versatile') : (process.env.UNDERCUT_GEMINI_MODEL ?? 'gemini-2.5-flash');
+  return p === 'groq' ? (process.env.UNDERCUT_GROQ_MODEL ?? 'openai/gpt-oss-20b') : (process.env.UNDERCUT_GEMINI_MODEL ?? 'gemini-3.5-flash-lite');
 }
 
 function make(p: Provider, key: string): BaseChatModel {

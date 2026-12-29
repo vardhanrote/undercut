@@ -144,6 +144,13 @@ describe('engineer node', () => {
     expect(out.radio?.source).toBe('basic');
   });
 
+  it('rejects a line that is a dump of figures', async () => {
+    const dump = '1, 10, 7, 6.1, Deploy energy, maintain attack.';
+    const out = await engineerSpeak(mockModel({ engineer: { say: true, text: dump, priority: 'normal' } }))(state(view(), ev('lap', 'info', { lap: 5 })));
+    expect(out.radio?.text).not.toBe(dump);
+    expect(out.radio?.source).toBe('basic');
+  });
+
   it('can decide to say nothing', async () => {
     const out = await engineerSpeak(mockModel({ engineer: { say: false, text: '', priority: 'info' } }))(state(view(), ev('lap', 'info', { lap: 5 })));
     expect(out.radio).toBeNull();

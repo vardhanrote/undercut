@@ -4,6 +4,7 @@
  * runs as the rule-based basic engineer. Upstash Redis when configured; otherwise an
  * in-memory window (per server instance, good enough for local development).
  */
+import { createHash } from 'node:crypto';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 
@@ -77,7 +78,9 @@ export function budgetStore(): 'upstash' | 'memory' {
 export async function spendBudget(sessionId: string, ip: string, ownKey: boolean): Promise<BudgetResult> {
   const l = getLimiters();
   try {
-    const s = await l.session.limit(`${sessionId}:${ip}`);
+    // Never store a visitor's IP address: a short one-way hash is enough to tell them apart.
+    const who = createHash('sha256').update(ip).digest('base64url').slice(0, 12);
+    const s = await l.session.limit(`${sessionId}:${who}`);
     if (!s.success) return { ok: false, remaining: 0, reason: 'session' };
     if (!ownKey) {
       const d = await l.daily.limit('site');
