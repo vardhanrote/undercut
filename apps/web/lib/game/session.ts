@@ -1,7 +1,11 @@
 import { PLAYER_TEAM_ID, TRACKS, buildField, type Team, type TrackId } from '@undercut/data';
 import {
+  COMPOUNDS,
+  COMPOUND_IDS,
   ENERGY,
+  LAP_GRIP_EXPONENT,
   NO_INPUT,
+  tyreGrip,
   Race,
   RivalDriver,
   SIM_DT,
@@ -17,6 +21,10 @@ import {
 import { loadCameraMode, nextCameraMode, saveCameraMode, type CameraMode } from './camera';
 import { BattleTracker, MiniSectors, type MiniState } from './broadcast';
 import { KeyboardInput } from './input';
+import { DEFAULT_LAPS, WEAR_SCALE } from './constants';
+import { RivalPitWall, observedWearPerLap } from './pitwall';
+import type { Incident } from '@/lib/tactical/triggers';
+import type { FieldCar, TacticalView } from '@/lib/tactical/view';
 
 export type Phase = 'ready' | 'lights' | 'racing' | 'finished';
 export type SectorState = 'overall' | 'personal' | 'slower' | 'live' | 'idle';
@@ -37,6 +45,7 @@ export interface Standing {
   compound: Compound;
   isPlayer: boolean;
   finished: boolean;
+  inPit: boolean;
   /** Set for about a second after the car gains or loses a place. */
   moved: 'up' | 'down' | null;
 }
@@ -100,6 +109,15 @@ export interface HudSnapshot {
   cameraMode: CameraMode;
   /** Seconds since lights out (0 before the start). */
   raceClock: number;
+  pit: {
+    /** Compound the player has asked for at the next pit entry (B cycles), or null. */
+    request: Compound | null;
+    /** Where the car is in the pit lane, or null on track. */
+    phase: 'entry' | 'lane' | 'stop' | 'exit' | null;
+    stops: number;
+    /** No stop is possible any more (last lap or flag). */
+    closed: boolean;
+  };
 }
 
 export interface Pose {
@@ -115,8 +133,8 @@ export interface Pose {
 
 const LIGHT_INTERVAL = 0.9;
 const HUD_HZ = 15;
-import { RACE_LAPS } from './constants';
-export { RACE_LAPS };
+/** AI pace on new mediums relative to the reference (pole) lap, measured at Monza. */
+const AI_PACE_RATIO = 1.24;
 /** The player (car 0) starts sixth; the AI line up by pace, as if after qualifying. */
 const PLAYER_SLOT = 5;
 
@@ -125,7 +143,7 @@ function gridFor(teams: readonly Team[]): number[] {
   ai.splice(PLAYER_SLOT, 0, 0);
   return ai;
 }
-const COMPOUNDS: Compound[] = ['medium', 'medium', 'soft', 'hard', 'medium', 'soft', 'medium', 'hard'];
+const START_COMPOUNDS: Compound[] = ['medium', 'medium', 'soft', 'hard', 'medium', 'soft', 'medium', 'hard'];
 
 function lerpAngle(a: number, b: number, t: number) {
   const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -150,7 +168,15 @@ export class DriveSession {
   /** The field, player first (car id = index). */
   readonly teams: readonly Team[];
   readonly totalLaps: number;
+  /** Compound requested for the player's next stop (B cycles through them). */
+  boxRequest: Compound | null = null;
   private readonly rivals: (RivalDriver | null)[];
+  private readonly pitWall: RivalPitWall;
+  /** Things that happened since the tactical layer last looked. */
+  private incidents: Incident[] = [];
+  private lastBattle: ReturnType<BattleTracker['update']> | null = null;
+  /** Lap number each car was last seen on, to re-plan rival strategy once per lap. */
+  private lapSeen: number[] = [];
   private lightsClock = 0;
   private lightsOutAt = 0;
   /** Sim time at lights out. */
@@ -172,18 +198,20 @@ export class DriveSession {
   constructor(
     readonly trackId: TrackId,
     teamId: string = PLAYER_TEAM_ID,
+    laps: number = DEFAULT_LAPS,
   ) {
     this.teams = buildField(teamId);
     this.track = new Track(TRACKS[trackId]);
-    this.totalLaps = RACE_LAPS;
+    this.totalLaps = laps;
     this.race = new Race(this.track, {
       seed: 1,
       carCount: this.teams.length,
-      laps: RACE_LAPS,
+      laps,
       grid: gridFor(this.teams),
-      compounds: COMPOUNDS,
-      wearScale: 15 / RACE_LAPS, // about half a medium's life over the race
+      compounds: START_COMPOUNDS,
+      wearScale: WEAR_SCALE,
     });
+    this.pitWall = new RivalPitWall(this.race, laps, this.track.data.reference.lapTimeS * AI_PACE_RATIO);
     this.rivals = this.race.cars.map((c) => (c.id === 0 ? null : new RivalDriver(this.track, c.params, { pace: this.teams[c.id]!.pace })));
     this.minis = new MiniSectors(this.track.length);
     this.battles = new BattleTracker(this.track.data.reference.lapTimeS);
@@ -193,6 +221,7 @@ export class DriveSession {
     this.input.onKey = (code) => {
       if (code === 'KeyR' && this.phase === 'racing') this.resetToTrack();
       if (code === 'KeyC') this.cycleCamera();
+      if (code === 'KeyB') this.cycleBox();
     };
   }
 
@@ -224,6 +253,43 @@ export class DriveSession {
     this.publish(true);
   }
 
+  /** No stop possible: last lap, flag out, or the race is over. */
+  get pitClosed(): boolean {
+    const c = this.car;
+    return this.phase !== 'racing' || c.finished || this.race.chequered || c.timing.lap >= this.totalLaps;
+  }
+
+  /**
+   * B: off, then each compound in turn (starting with the one the strategy prefers), then off.
+   * `first` lets the radio pre-select the engineer's call.
+   */
+  cycleBox(first?: Compound) {
+    if (this.pitClosed || this.car.pit) {
+      this.boxRequest = null;
+    } else if (first) {
+      this.boxRequest = first;
+    } else {
+      const order = [...COMPOUND_IDS].sort((a, b) => (a === this.preferredCompound() ? -1 : b === this.preferredCompound() ? 1 : 0));
+      const i = this.boxRequest ? order.indexOf(this.boxRequest) : -1;
+      this.boxRequest = i + 1 < order.length ? order[i + 1]! : null;
+    }
+    this.publish(true);
+  }
+
+  /** Compound the player is most likely to want next: a different one from the current set. */
+  private preferredCompound(): Compound {
+    const lapsLeft = this.totalLaps - this.car.timing.lap;
+    if (lapsLeft <= 3) return 'soft';
+    return lapsLeft >= 7 ? 'hard' : 'medium';
+  }
+
+  /** Incidents since the last call, for the tactical layer. */
+  drainIncidents(): Incident[] {
+    const out = this.incidents;
+    this.incidents = [];
+    return out;
+  }
+
   /** Skip the start sequence and race at once (the landing page's background race). */
   startNow() {
     this.phase = 'racing';
@@ -251,6 +317,7 @@ export class DriveSession {
         this.phase = 'racing';
         this.startTime = this.race.time;
         this.acc = 0;
+        this.incidents.push({ type: 'start' });
         this.publish(true);
       }
     }
@@ -266,10 +333,21 @@ export class DriveSession {
       const inputs = this.race.cars.map((c) => {
         if (!go) return held;
         const rival = this.rivals[c.id];
-        return rival ? rival.control(c, this.race) : sampled;
+        if (rival) {
+          const box = this.pitWall.box(c.id);
+          const ctl = rival.control(c, this.race);
+          return box ? { ...ctl, box } : ctl;
+        }
+        return this.boxRequest ? { ...sampled, box: this.boxRequest } : sampled;
       });
       this.race.step(inputs);
       for (const e of this.race.events) this.onEvent(e);
+      for (const c of this.race.cars) {
+        if (c.timing.lap !== this.lapSeen[c.id]) {
+          this.lapSeen[c.id] = c.timing.lap;
+          if (c.id !== 0 && c.timing.lap > 0) this.pitWall.onLap(c);
+        }
+      }
       this.minis.update(
         this.race.cars.map((c) => ({ id: c.id, s: c.pos.s, lap: c.timing.lap, finished: c.finished })),
         this.race.time,
@@ -305,6 +383,29 @@ export class DriveSession {
   }
 
   private onEvent(e: SimEvent) {
+    if (e.type === 'pitIn') {
+      if (e.car === 0) {
+        this.boxRequest = null;
+        this.incidents.push({ type: 'pitIn', compound: e.compound });
+        this.pushToast('info', `In the pits for ${e.compound}s`);
+      } else {
+        this.pitWall.onPitIn(e.car);
+        this.incidents.push({ type: 'rivalPitted', code: this.code(e.car), compound: e.compound });
+        if (Math.abs(this.race.cars[e.car]!.position - this.car.position) <= 2) this.pushToast('info', `${this.code(e.car)} pits for ${e.compound}s`);
+      }
+      return;
+    }
+    if (e.type === 'pitOut') {
+      if (e.car === 0) this.incidents.push({ type: 'pitOut', compound: e.compound });
+      return;
+    }
+    if (e.type === 'contact' && (e.a === 0 || e.b === 0) && e.closingSpeed > 3) {
+      this.incidents.push({ type: 'contact', with: this.code(e.a === 0 ? e.b : e.a) });
+    }
+    if (e.type === 'trackLimits' && e.car === 0) {
+      this.incidents.push({ type: 'trackLimits', strikes: e.strikes, corner: cornerNear(this.track, e.s) });
+    }
+    if (e.type === 'finish' && e.car === 0) this.incidents.push({ type: 'finish', position: e.position });
     if (e.type === 'lap' && e.car !== 0 && e.valid && e.overallBest && e.lap > 1) {
       this.pushToast('best', `Fastest lap: ${this.code(e.car)} ${fmt(e.time)}`);
       return;
@@ -379,6 +480,7 @@ export class DriveSession {
       compound: c.tyres.compound,
       isPlayer: c.id === 0,
       finished: c.finished,
+      inPit: c.pit !== null,
       moved: movedNow(c.id),
     }));
     const e = car.energy;
@@ -402,7 +504,7 @@ export class DriveSession {
         wear: car.tyres.wear,
         loadFront: st.gripUseFront,
         loadRear: st.gripUseRear,
-        laps: Math.max(0, tm.lap - 1),
+        laps: Math.floor(car.tyres.distance / this.track.length),
       },
       miniSectors: [...this.minis.states],
       battle: this.battleCard(order),
@@ -428,6 +530,74 @@ export class DriveSession {
       toasts: this.toasts,
       cameraMode: this.cameraMode,
       raceClock: this.phase === 'racing' || this.phase === 'finished' ? this.race.time - this.startTime : 0,
+      pit: { request: this.boxRequest, phase: car.pit?.phase ?? null, stops: car.stops, closed: this.pitClosed },
+    };
+  }
+
+  /** What the pit crew may know right now (built at 2 Hz by the tactical layer). */
+  tacticalView(): TacticalView {
+    const race = this.race;
+    const car = this.car;
+    const tm = car.timing;
+    const L = this.track.length;
+    const order = race.order();
+    const i = order.indexOf(car);
+    const bt = this.lastBattle;
+    const neighbour = (other: SimCar | undefined, side: 'ahead' | 'behind') => {
+      if (!other || other.finished) return null;
+      const gap = side === 'ahead' ? car.interval : other.interval;
+      if (gap === null) return null;
+      const b = bt?.[side];
+      return {
+        code: this.code(other.id),
+        gapS: Math.max(0, gap),
+        closingSPerLap: b && b.id === other.id ? b.closing : 0,
+        compound: other.tyres.compound,
+        tyreLaps: Math.floor(other.tyres.distance / L),
+      };
+    };
+    const field: FieldCar[] = order.map((c) => ({
+      code: this.code(c.id),
+      position: c.position,
+      compound: c.tyres.compound,
+      tyreLaps: Math.floor(c.tyres.distance / L),
+      stops: c.stops,
+      inPit: c.pit !== null,
+      gapToPlayerS: c === car ? 0 : c.gapToLeader !== null || c.position === 1 ? (c.gapToLeader ?? 0) - (car.gapToLeader ?? 0) : null,
+    }));
+    const grip = tyreGrip(car.tyres);
+    const ref = this.track.data.reference.lapTimeS;
+    // Pace on new mediums: the last clean lap corrected for the grip it was driven on.
+    const baseLapS = tm.lastLapTime && tm.lastLapTime < ref * 1.6 ? tm.lastLapTime * Math.pow(grip, LAP_GRIP_EXPONENT) : ref * AI_PACE_RATIO;
+    return {
+      trackId: this.trackId,
+      trackName: this.track.data.name,
+      lap: Math.max(1, Math.min(this.totalLaps, tm.lap)),
+      totalLaps: this.totalLaps,
+      position: car.position,
+      carCount: race.cars.length,
+      raceTimeS: this.phase === 'racing' || this.phase === 'finished' ? race.time - this.startTime : 0,
+      tyre: {
+        compound: car.tyres.compound,
+        wear: car.tyres.wear,
+        laps: Math.floor(car.tyres.distance / L),
+        wearPerLap: observedWearPerLap(car, L) ?? 0,
+        cliff: COMPOUNDS[car.tyres.compound].cliff,
+      },
+      energy: { store: car.energy.storeJ / ENERGY.storeJ, mode: car.energy.mode },
+      ahead: neighbour(order[i - 1], 'ahead'),
+      behind: neighbour(order[i + 1], 'behind'),
+      lastLapS: tm.lastLapTime,
+      bestLapS: tm.bestLapTime,
+      baseLapS,
+      pitLossS: race.pitLane.lossS,
+      wearScale: race.wearScale,
+      lapLengthM: L,
+      stops: car.stops,
+      inPit: car.pit !== null,
+      boxRequested: this.boxRequest,
+      trackLimitStrikes: tm.trackLimitStrikes,
+      field,
     };
   }
 
@@ -441,6 +611,7 @@ export class DriveSession {
     const a = front && car.interval !== null && !front.finished ? { id: front.id, position: front.position, gap: Math.max(0, car.interval) } : null;
     const b = back && back.interval !== null && !back.finished ? { id: back.id, position: back.position, gap: Math.max(0, back.interval) } : null;
     const bt = this.battles.update(a, b, this.race.time);
+    this.lastBattle = bt;
     const row = (x: typeof bt.ahead): BattleRow | null =>
       x && x.gap < 1
         ? { position: x.position, code: this.code(x.id), colour: this.teams[x.id]!.livery.primary, gap: x.gap, closing: x.closing }

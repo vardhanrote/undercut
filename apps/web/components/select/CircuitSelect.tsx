@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { TRACKS, TRACK_IDS, type TrackId } from '@undercut/data';
-import { RACE_LAPS } from '@/lib/game/constants';
 import { formatLapTime } from '@/lib/track-geometry';
 import { CountUp } from './CountUp';
 import { stageModel } from './stageModel';
@@ -48,7 +47,7 @@ export function CircuitSelect({ initial }: { initial?: TrackId }) {
     { label: 'DRS zones', value: t.drsZones.length, format: (v) => String(Math.round(v)) },
     { label: 'Elevation change', value: t.elevationRangeM, format: (v) => `${v.toFixed(0)} m` },
     { label: '2025 pole lap', value: t.reference.lapTimeS, format: (v) => formatLapTime(v) },
-    { label: 'Race', value: RACE_LAPS, format: (v) => `${Math.round(v)} laps` },
+    { label: 'Pit stop loss', value: Number(t.pitLossS?.normal ?? 24), format: (v) => `${v.toFixed(1)} s` },
   ];
 
   return (

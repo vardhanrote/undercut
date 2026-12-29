@@ -134,7 +134,11 @@ function Tower({ h }: { h: HudSnapshot }) {
           <span className="tabular relative w-7 text-center">{r.position}</span>
           <span className="relative h-4 w-1" style={{ background: r.colour }} />
           <span className="relative w-10 font-semibold">{r.code}</span>
-          <span className={`tabular relative flex-1 text-right text-xs ${r.isPlayer ? 'text-carbon/70' : 'text-smoke'}`}>{r.gap}</span>
+          {r.inPit ? (
+            <span className="relative ml-auto bg-yellow px-1.5 text-xs font-semibold text-carbon">Pit</span>
+          ) : (
+            <span className={`tabular relative flex-1 text-right text-xs ${r.isPlayer ? 'text-carbon/70' : 'text-smoke'}`}>{r.gap}</span>
+          )}
           <TyreBadge compound={r.compound} />
         </motion.li>
         );
@@ -327,7 +331,7 @@ function StartLights({ h }: { h: HudSnapshot }) {
           <p className="mt-2 font-timing text-base text-smoke">
             {h.totalLaps} laps against seven rivals. Arrow keys or WASD to drive, Space for DRS in the zones.
             <br />Q switches the energy mode, hold E for overtake mode within a second of the car ahead.
-            <br />C changes camera, M turns sound on or off, R resets the car.
+            <br />B calls you into the pits (press again to pick the tyre), C changes camera, M toggles sound, R resets the car.
           </p>
         </div>
       )}
@@ -375,6 +379,32 @@ function LightsOut({ h }: { h: HudSnapshot }) {
       <div className="speed-cut animate-[lights-out_1.6s_var(--ease-broadcast)_forwards] bg-red px-10 py-3 text-4xl font-bold italic text-signal md:text-5xl">
         Lights out
       </div>
+    </div>
+  );
+}
+
+const PIT_PHASE = { entry: 'Pit entry', lane: 'Pit limiter, 80 km/h', stop: 'Tyres going on', exit: 'Pit exit' } as const;
+
+/** The box call (B) and the car's progress through the pit lane. */
+function PitPanel({ h }: { h: HudSnapshot }) {
+  const p = h.pit;
+  if (p.phase) {
+    return (
+      <div className="pointer-events-none absolute bottom-14 left-4 flex items-center gap-3 bg-yellow py-2 pl-4 pr-8 font-timing text-lg font-semibold text-carbon speed-cut md:left-6" aria-live="polite">
+        {PIT_PHASE[p.phase]}
+      </div>
+    );
+  }
+  if (!p.request) return null;
+  const c = COMPOUND[p.request];
+  return (
+    <div className="pointer-events-none absolute bottom-14 left-4 flex items-center gap-3 bg-carbon/90 py-2 pl-3 pr-8 font-timing text-signal backdrop-blur speed-cut md:left-6" aria-live="polite">
+      <span className="bg-red px-2 py-0.5 text-lg font-bold italic">Box</span>
+      <TyreBadge compound={p.request} size="lg" />
+      <span className="text-base">
+        {c.name}s at the end of this lap
+        <span className="block text-xs text-smoke">B to change tyre or cancel</span>
+      </span>
     </div>
   );
 }
@@ -461,6 +491,7 @@ export function Hud({ session }: { session: DriveSession }) {
       <StartLights h={h} />
       <LightsOut h={h} />
       <CameraChip h={h} />
+      <PitPanel h={h} />
       <Dash h={h} />
       <Results h={h} />
     </>

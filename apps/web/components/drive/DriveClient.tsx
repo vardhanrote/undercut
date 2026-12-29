@@ -7,6 +7,7 @@ import type { TrackId } from '@undercut/data';
 import { TRACKS } from '@undercut/data';
 import { TIMES_OF_DAY, defaultTimeOfDay, type Quality, type TimeOfDay } from '@undercut/trackside';
 import { detectQuality, loadSetting, saveSetting, type QualitySetting } from '@/lib/game/quality';
+import { parseLaps } from '@/lib/game/constants';
 import { DriveSession } from '@/lib/game/session';
 import { Hud } from './Hud';
 import { QualityPicker } from './QualityPicker';
@@ -27,8 +28,8 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
   }, []);
 
   useEffect(() => {
-    const team = new URLSearchParams(window.location.search).get('team') ?? undefined;
-    const s = new DriveSession(trackId, team);
+    const params = new URLSearchParams(window.location.search);
+    const s = new DriveSession(trackId, params.get('team') ?? undefined, parseLaps(params.get('laps')));
     s.attach();
     setSession(s);
     return () => s.detach();
