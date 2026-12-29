@@ -3,7 +3,7 @@ import { computeFeatures } from '@/lib/tactical/features';
 import type { TacticalEvent, TacticalEventType } from '@/lib/tactical/triggers';
 import type { TacticalView } from '@/lib/tactical/view';
 import { engineerSpeak } from './engineer/node';
-import { route } from './engineer/tools';
+import { raceFacts, route } from './engineer/tools';
 import { buildPitCrew } from './graph';
 import type { CrewStateType } from './state';
 import { strategistNode } from './strategist/node';
@@ -75,6 +75,16 @@ describe('agent tools', () => {
   it('tyre forecast classifies the set', () => {
     expect(tyreForecast(view()).state).toBe('cliff');
     expect(tyreForecast(view({ tyre: { compound: 'hard', wear: 0.05, laps: 1, wearPerLap: 0.07, cliff: 0.8 } })).state).toBe('fresh');
+  });
+
+  it('race facts say plainly who is ahead and behind, and tyre age versus tyre life', () => {
+    const v = view();
+    const facts = raceFacts(v, computeFeatures(v)).join(' | ');
+    if (v.ahead) expect(facts).toContain(`Car ahead: ${v.ahead.code}`);
+    if (v.behind) expect(facts).toContain(`Car behind: ${v.behind.code}`);
+    expect(facts).toMatch(/laps old/);
+    expect(facts).toMatch(/laps? (left )?(before|to) the cliff|past the cliff/);
+    expect(facts).not.toMatch(/\d\.\d{2,}/); // figures rounded to one decimal
   });
 
   it('route: strategy events go to the strategist, battles to tyres and energy, contact to nobody', () => {

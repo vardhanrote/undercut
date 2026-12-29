@@ -4,7 +4,7 @@ import type { CrewNode, CrewUpdate } from '../state';
 import { RADIO_TIMEOUT_MS } from '../tyreEnergy/node';
 import { ENGINEER_PROMPT_V2 } from './prompt';
 import { EngineerOutputSchema } from './schema';
-import { engineerFallback, route, words } from './tools';
+import { engineerFallback, raceFacts, route, words } from './tools';
 
 const RANK = { urgent: 0, normal: 1, info: 2 } as const;
 
@@ -36,7 +36,7 @@ export function engineerSpeak(models: ModelGateway): CrewNode {
           system: ENGINEER_PROMPT_V2,
           user: JSON.stringify({
             event: { type: event.type, ...event.detail },
-            situation: { lap: view.lap, totalLaps: view.totalLaps, position: view.position, ahead: view.ahead, behind: view.behind, tyre: view.tyre.compound },
+            facts: raceFacts(view, features),
             reports,
             draft: draft.text,
           }),

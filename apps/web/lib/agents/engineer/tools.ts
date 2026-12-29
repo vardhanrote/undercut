@@ -60,3 +60,21 @@ export function engineerFallback(e: TacticalEvent, v: TacticalView, f: Features,
 }
 
 export const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+
+const one = (x: number) => x.toFixed(1);
+
+/**
+ * The race situation as short plain sentences. Models misread raw fields (a gap ahead read
+ * as a gap behind, tyre age read as tyre life), so the engineer gets facts it can't flip.
+ */
+export function raceFacts(v: TacticalView, f: Features): string[] {
+  const left = v.totalLaps - v.lap + 1;
+  const facts = [`Lap ${v.lap} of ${v.totalLaps} (${left} to go). We are P${v.position} of ${v.carCount}.`];
+  if (v.ahead) facts.push(`Car ahead: ${v.ahead.code}, ${one(v.ahead.gapS)} s in front of us${v.ahead.closingSPerLap > 0.05 ? `, we are catching ${one(v.ahead.closingSPerLap)} s a lap` : ''}.`);
+  else facts.push('Nobody ahead of us: clear air.');
+  if (v.behind) facts.push(`Car behind: ${v.behind.code}, ${one(v.behind.gapS)} s behind us${v.behind.closingSPerLap > 0.05 ? `, closing ${one(v.behind.closingSPerLap)} s a lap` : ''}.`);
+  const cliff = f.lapsToCliff >= 0.5 ? `about ${Math.round(f.lapsToCliff)} laps left before the cliff` : 'past the cliff, grip falling away';
+  facts.push(`Our tyres: ${v.tyre.compound}, ${v.tyre.laps} laps old, ${cliff}.`);
+  facts.push(`Battery ${Math.round(v.energy.store * 100)}%, mode ${v.energy.mode}.`);
+  return facts;
+}
