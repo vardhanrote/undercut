@@ -262,6 +262,42 @@ export class RaceAudio {
     osc.stop(t + 0.3);
   }
 
+  /** Team radio: a squelch burst and pip when the channel opens, a softer click when it closes. */
+  radioSquelch(open: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || !this.on || !this.master || !this.noise) return;
+    const t = ctx.currentTime;
+    const burst = ctx.createBufferSource();
+    burst.buffer = this.noise;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 2600;
+    band.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(open ? 0.35 : 0.2, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (open ? 0.12 : 0.07));
+    burst.connect(band).connect(g).connect(this.master);
+    burst.start(t, Math.random());
+    burst.stop(t + 0.15);
+    if (open) {
+      const pip = ctx.createOscillator();
+      pip.frequency.value = 1400;
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(0, t + 0.06);
+      pg.gain.linearRampToValueAtTime(0.12, t + 0.07);
+      pg.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      pip.connect(pg).connect(this.master);
+      pip.start(t + 0.06);
+      pip.stop(t + 0.18);
+    }
+  }
+
+  /** Lower the car's sound while the engineer speaks. */
+  duck(on: boolean) {
+    if (!this.ctx || !this.master || !this.on) return;
+    this.master.gain.setTargetAtTime(on ? 0.22 : 0.55, this.ctx.currentTime, on ? 0.05 : 0.3);
+  }
+
   dispose() {
     this.engine?.dispose();
     this.rival?.dispose();

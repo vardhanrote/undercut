@@ -8,7 +8,9 @@ import { TRACKS } from '@undercut/data';
 import { TIMES_OF_DAY, defaultTimeOfDay, type Quality, type TimeOfDay } from '@undercut/trackside';
 import { detectQuality, loadSetting, saveSetting, type QualitySetting } from '@/lib/game/quality';
 import { parseLaps } from '@/lib/game/constants';
+import { RadioController } from '@/lib/game/radio';
 import { DriveSession } from '@/lib/game/session';
+import { RadioCard } from './RadioCard';
 import { Hud } from './Hud';
 import { QualityPicker } from './QualityPicker';
 import { SoundToggle } from './SoundToggle';
@@ -18,6 +20,7 @@ const DriveScene = dynamic(() => import('./DriveScene'), { ssr: false });
 
 export function DriveClient({ trackId }: { trackId: TrackId }) {
   const [session, setSession] = useState<DriveSession | null>(null);
+  const [radio, setRadio] = useState<RadioController | null>(null);
   const [setting, setSetting] = useState<QualitySetting | null>(null);
   const [detected, setDetected] = useState<Quality | null>(null);
   const [time, setTime] = useState<TimeOfDay>(() => defaultTimeOfDay(TRACKS[trackId]));
@@ -31,8 +34,14 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
     const params = new URLSearchParams(window.location.search);
     const s = new DriveSession(trackId, params.get('team') ?? undefined, parseLaps(params.get('laps')));
     s.attach();
+    const r = new RadioController(s);
+    r.start();
     setSession(s);
-    return () => s.detach();
+    setRadio(r);
+    return () => {
+      r.stop();
+      s.detach();
+    };
   }, [trackId]);
 
   useEffect(() => {
@@ -58,7 +67,8 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
           {/* Remount the canvas on a preset change: antialiasing is fixed per WebGL context. */}
           <DriveScene key={quality} session={session} quality={quality} time={time} />
           <Hud session={session} />
-          <SoundToggle session={session} />
+          <SoundToggle session={session} radio={radio} />
+          {radio && <RadioCard radio={radio} teamColour={session.teams[0]!.livery.primary} />}
         </>
       )}
       {setting && <QualityPicker setting={setting} detected={detected} onChange={choose} time={time} onTimeChange={setTime} />}

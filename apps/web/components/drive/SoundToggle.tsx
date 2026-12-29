@@ -3,15 +3,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { speedOf } from '@undercut/sim';
 import { RaceAudio, loadSoundOn, saveSoundOn } from '@/lib/game/audio';
+import type { RadioController } from '@/lib/game/radio';
 import type { DriveSession } from '@/lib/game/session';
 
 /**
  * Sound on/off (button or M). Off by default: browsers block audio until the visitor acts,
  * so even a saved "on" waits for the first key press or click before it starts.
  */
-export function SoundToggle({ session }: { session: DriveSession }) {
+export function SoundToggle({ session, radio }: { session: DriveSession; radio?: RadioController | null }) {
   const audio = useRef<RaceAudio | null>(null);
   const [on, setOn] = useState(false);
+
+  // The engineer's voice follows the sound toggle; subtitles always show.
+  useEffect(() => {
+    radio?.setAudio(audio.current, on);
+  }, [radio, on]);
 
   useEffect(() => {
     const a = new RaceAudio();

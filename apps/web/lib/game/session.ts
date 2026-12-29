@@ -170,6 +170,8 @@ export class DriveSession {
   readonly totalLaps: number;
   /** Compound requested for the player's next stop (B cycles through them). */
   boxRequest: Compound | null = null;
+  /** The engineer's latest box call: B offers this tyre first. */
+  private suggestedBox: Compound | null = null;
   private readonly rivals: (RivalDriver | null)[];
   private readonly pitWall: RivalPitWall;
   /** Things that happened since the tactical layer last looked. */
@@ -276,8 +278,14 @@ export class DriveSession {
     this.publish(true);
   }
 
-  /** Compound the player is most likely to want next: a different one from the current set. */
+  /** The radio's box call: B will offer this compound first. */
+  suggestBox(compound: Compound) {
+    this.suggestedBox = compound;
+  }
+
+  /** Compound the player is most likely to want next: the engineer's call, else by laps left. */
   private preferredCompound(): Compound {
+    if (this.suggestedBox) return this.suggestedBox;
     const lapsLeft = this.totalLaps - this.car.timing.lap;
     if (lapsLeft <= 3) return 'soft';
     return lapsLeft >= 7 ? 'hard' : 'medium';
@@ -386,6 +394,7 @@ export class DriveSession {
     if (e.type === 'pitIn') {
       if (e.car === 0) {
         this.boxRequest = null;
+        this.suggestedBox = null;
         this.incidents.push({ type: 'pitIn', compound: e.compound });
         this.pushToast('info', `In the pits for ${e.compound}s`);
       } else {
@@ -541,11 +550,11 @@ export class DriveSession {
     const tm = car.timing;
     const L = this.track.length;
     const order = race.order();
-    const i = order.indexOf(car);
     const bt = this.lastBattle;
+    const near = this.rivalsOnTrack(order);
     const neighbour = (other: SimCar | undefined, side: 'ahead' | 'behind') => {
-      if (!other || other.finished) return null;
-      const gap = side === 'ahead' ? car.interval : other.interval;
+      if (!other || car.pit) return null;
+      const gap = side === 'ahead' ? near.gapAhead : near.gapBehind;
       if (gap === null) return null;
       const b = bt?.[side];
       return {
@@ -585,8 +594,8 @@ export class DriveSession {
         cliff: COMPOUNDS[car.tyres.compound].cliff,
       },
       energy: { store: car.energy.storeJ / ENERGY.storeJ, mode: car.energy.mode },
-      ahead: neighbour(order[i - 1], 'ahead'),
-      behind: neighbour(order[i + 1], 'behind'),
+      ahead: neighbour(near.front, 'ahead'),
+      behind: neighbour(near.back, 'behind'),
       lastLapS: tm.lastLapTime,
       bestLapS: tm.bestLapTime,
       baseLapS,
@@ -601,15 +610,30 @@ export class DriveSession {
     };
   }
 
-  /** Gap to the cars either side of the player when one is within a second; else null. */
-  private battleCard(order: SimCar[]): BattleCard | null {
-    if (this.phase !== 'racing') return null;
+  /**
+   * The cars racing the player on track: the nearest ahead and behind that are not in the
+   * pit lane, with their gaps. A car in the pits is not a battle.
+   */
+  private rivalsOnTrack(order: SimCar[]) {
     const car = this.car;
     const i = order.indexOf(car);
-    const front = order[i - 1];
-    const back = order[i + 1];
-    const a = front && car.interval !== null && !front.finished ? { id: front.id, position: front.position, gap: Math.max(0, car.interval) } : null;
-    const b = back && back.interval !== null && !back.finished ? { id: back.id, position: back.position, gap: Math.max(0, back.interval) } : null;
+    const lead = (c: SimCar) => c.gapToLeader ?? 0;
+    let front: SimCar | undefined;
+    for (let k = i - 1; k >= 0 && !front; k--) if (!order[k]!.pit && !order[k]!.finished) front = order[k];
+    let back: SimCar | undefined;
+    for (let k = i + 1; k < order.length && !back; k++) if (!order[k]!.pit && !order[k]!.finished) back = order[k];
+    // Adjacent cars: the timing-loop interval. Skipping a car in the pits: difference to the leader.
+    const gapAhead = front ? (order[i - 1] === front && car.interval !== null ? car.interval : lead(car) - lead(front)) : null;
+    const gapBehind = back ? (order[i + 1] === back && back.interval !== null ? back.interval : lead(back) - lead(car)) : null;
+    return { front, back, gapAhead, gapBehind };
+  }
+
+  /** Gap to the cars either side of the player when one is within a second; else null. */
+  private battleCard(order: SimCar[]): BattleCard | null {
+    if (this.phase !== 'racing' || this.car.pit) return null;
+    const { front, back, gapAhead, gapBehind } = this.rivalsOnTrack(order);
+    const a = front && gapAhead !== null ? { id: front.id, position: front.position, gap: Math.max(0, gapAhead) } : null;
+    const b = back && gapBehind !== null ? { id: back.id, position: back.position, gap: Math.max(0, gapBehind) } : null;
     const bt = this.battles.update(a, b, this.race.time);
     this.lastBattle = bt;
     const row = (x: typeof bt.ahead): BattleRow | null =>

@@ -136,3 +136,21 @@ body {
     transform: translateX(-50%);
   }
 }
+
+/* Team radio waveform: each bar breathes at its own speed while the engineer talks. */
+@keyframes radio-bar {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radio-bar {
+    animation: none !important;
+    transform: scaleY(0.6);
+  }
+}

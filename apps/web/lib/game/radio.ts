@@ -1,0 +1,272 @@
+import { basicLine } from '@/lib/tactical/basicEngineer';
+import { RadioGate, type RadioMessage } from '@/lib/tactical/radioGate';
+import { TriggerEngine, type TacticalEvent } from '@/lib/tactical/triggers';
+import type { TacticalView } from '@/lib/tactical/view';
+import type { RaceAudio } from './audio';
+import type { DriveSession } from './session';
+
+/** Mirrors the route's stream events (kept here so the browser never imports lib/agents). */
+interface Thought {
+  agent: 'engineer' | 'strategist' | 'tyreEnergy';
+  text: string;
+  source: string;
+  ms: number;
+}
+type StreamEvent =
+  | { type: 'thought'; thought: Thought }
+  | { type: 'radio'; radio: { text: string; priority: RadioMessage['priority']; key: string; source: 'agent' | 'basic'; box: 'soft' | 'medium' | 'hard' | null } }
+  | { type: 'done'; mode: 'agents' | 'basic'; reason?: 'no-keys' | 'session' | 'daily'; remaining: number; ms: number };
+
+export interface RadioSnapshot {
+  /** The message on air (or just finished), and how much of it has been spoken. */
+  current: (RadioMessage & { shownChars: number }) | null;
+  speaking: boolean;
+  /** The crew's latest conclusions, newest first. */
+  thoughts: Thought[];
+  /** Requests waiting on the crew. */
+  thinking: number;
+  mode: 'agents' | 'basic' | 'starting';
+  reason: 'no-keys' | 'session' | 'daily' | null;
+  voice: boolean;
+  /** A box call the player can accept with B. */
+  boxCall: 'soft' | 'medium' | 'hard' | null;
+}
+
+const TICK_MS = 500;
+/** Events the basic engineer handles locally: never worth a model call. */
+const LOCAL: ReadonlySet<TacticalEvent['type']> = new Set(['start', 'pitIn', 'gainedPlace', 'lostPlace', 'trackLimits']);
+const MAX_IN_FLIGHT = 2;
+/** How long to wait for the crew before the basic engineer speaks instead (ms). */
+const WAIT_MS = { urgent: 2500, normal: 9000, info: 4000 } as const;
+
+function sessionId(): string {
+  try {
+    const saved = sessionStorage.getItem('undercut.session');
+    if (saved) return saved;
+    const id = crypto.randomUUID();
+    sessionStorage.setItem('undercut.session', id);
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+/**
+ * The driver's radio. Runs the tactical layer at 2 Hz, sends events worth discussing to the
+ * pit crew (/api/radio, streamed), falls back to the basic engineer, and reads messages out
+ * through the Radio Gate with a squelch and the engine ducked.
+ */
+export class RadioController {
+  private readonly triggers = new TriggerEngine();
+  private readonly gate = new RadioGate();
+  private readonly id = sessionId();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private speakTimer: ReturnType<typeof setInterval> | null = null;
+  private audio: RaceAudio | null = null;
+  private resolved = new Set<string>();
+  private inFlight = 0;
+  private aborts = new Set<AbortController>();
+  private listeners = new Set<() => void>();
+  private state: RadioSnapshot = { current: null, speaking: false, thoughts: [], thinking: 0, mode: 'starting', reason: null, voice: false, boxCall: null };
+  private clearAt = 0;
+
+  constructor(private readonly session: DriveSession) {}
+
+  start() {
+    this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.speakTimer = setInterval(() => this.pump(), 200);
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    if (this.speakTimer) clearInterval(this.speakTimer);
+    this.aborts.forEach((a) => a.abort());
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+  }
+
+  /** The race audio, for the squelch and ducking; voice follows the sound toggle. */
+  setAudio(audio: RaceAudio | null, voice: boolean) {
+    this.audio = audio;
+    if (!voice && typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+    this.set({ voice });
+  }
+
+  private now() {
+    return this.session.race.time;
+  }
+
+  private tick() {
+    const s = this.session;
+    const incidents = s.drainIncidents();
+    if (s.phase === 'ready' || s.phase === 'lights') return;
+    if (s.phase === 'finished' && !incidents.some((i) => i.type === 'finish')) return;
+    const view = s.tacticalView();
+    for (const e of this.triggers.update(view, incidents, this.now())) this.handle(e, view);
+    if (this.state.boxCall && (s.car.pit || s.pitClosed)) this.set({ boxCall: null });
+  }
+
+  private handle(e: TacticalEvent, v: TacticalView) {
+    const f = this.triggers.features!;
+    const fallback = () => {
+      if (this.resolved.has(e.key)) return;
+      this.resolved.add(e.key);
+      const line = basicLine(e, v, f);
+      if (line) this.offer({ id: `${e.key}-basic`, text: line.text, priority: line.priority, key: e.key, createdAt: this.now(), source: 'basic' });
+    };
+    const routineLap = e.type === 'lap' && Number(e.detail.lap) % 2 === 1 && !f.pitWindowOpen && !f.cliffSoon;
+    const ask = this.state.mode !== 'basic' && !LOCAL.has(e.type) && !routineLap && (this.inFlight < MAX_IN_FLIGHT || e.priority === 'urgent');
+    if (!ask) {
+      fallback();
+      return;
+    }
+    const wait = setTimeout(fallback, WAIT_MS[e.priority]);
+    void this.askCrew(e, v)
+      .then((spoke) => {
+        if (!spoke && !this.resolved.has(e.key)) {
+          // The crew chose silence: nothing to say. Only urgent events still get a line.
+          if (e.priority === 'urgent') fallback();
+          else this.resolved.add(e.key);
+        }
+      })
+      .catch(fallback)
+      .finally(() => clearTimeout(wait));
+  }
+
+  /** Stream the crew's answer. Resolves true if a radio message arrived. */
+  private async askCrew(e: TacticalEvent, view: TacticalView): Promise<boolean> {
+    const abort = new AbortController();
+    this.aborts.add(abort);
+    this.inFlight++;
+    this.set({ thinking: this.inFlight });
+    let spoke = false;
+    try {
+      const res = await fetch('/api/radio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: this.id, event: e, view }),
+        signal: abort.signal,
+      });
+      if (!res.ok || !res.body) throw new Error(`radio ${res.status}`);
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value;
+        let cut: number;
+        while ((cut = buf.indexOf('\n\n')) >= 0) {
+          const frame = buf.slice(0, cut);
+          buf = buf.slice(cut + 2);
+          const data = frame.split('\n').find((l) => l.startsWith('data: '));
+          if (!data) continue;
+          const msg = JSON.parse(data.slice(6)) as StreamEvent;
+          if (msg.type === 'thought') {
+            this.set({ thoughts: [msg.thought, ...this.state.thoughts].slice(0, 4) });
+          } else if (msg.type === 'radio') {
+            spoke = true;
+            if (!this.resolved.has(e.key)) {
+              this.resolved.add(e.key);
+              const r = msg.radio;
+              this.offer({ id: `${e.key}-crew`, text: r.text, priority: r.priority, key: r.key, createdAt: this.now(), source: r.source });
+              if (r.box) {
+                this.session.suggestBox(r.box);
+                this.set({ boxCall: r.box });
+              }
+            }
+          } else if (msg.type === 'done') {
+            this.set({ mode: msg.mode, reason: msg.reason ?? null });
+          }
+        }
+      }
+      return spoke;
+    } finally {
+      this.aborts.delete(abort);
+      this.inFlight--;
+      this.set({ thinking: this.inFlight });
+    }
+  }
+
+  private offer(m: RadioMessage) {
+    this.gate.offer(m, this.session.car.timing.lap);
+  }
+
+  /** Put the next message on air when the channel is free. */
+  private pump() {
+    const t = performance.now();
+    if (!this.state.speaking && this.state.current && t > this.clearAt) this.set({ current: null });
+    if (this.state.speaking) return;
+    const m = this.gate.next(this.now(), this.session.car.timing.lap);
+    if (m) this.speak(m);
+  }
+
+  private speak(m: RadioMessage) {
+    this.set({ current: { ...m, shownChars: 0 }, speaking: true });
+    const done = () => {
+      this.audio?.radioSquelch(false);
+      this.audio?.duck(false);
+      this.clearAt = performance.now() + 2500;
+      this.set({ speaking: false, current: this.state.current ? { ...this.state.current, shownChars: m.text.length } : null });
+    };
+    // Subtitles type out at speaking pace even without a voice.
+    const perChar = 1000 / 15;
+    const started = performance.now();
+    const typer = setInterval(() => {
+      const cur = this.state.current;
+      if (!cur || cur.id !== m.id || cur.shownChars >= m.text.length) return clearInterval(typer);
+      this.set({ current: { ...cur, shownChars: Math.min(m.text.length, Math.floor((performance.now() - started) / perChar)) } });
+    }, 60);
+
+    if (this.state.voice && typeof speechSynthesis !== 'undefined') {
+      this.audio?.radioSquelch(true);
+      this.audio?.duck(true);
+      const u = new SpeechSynthesisUtterance(m.text);
+      const voice = pickVoice();
+      if (voice) u.voice = voice;
+      u.rate = 1.08;
+      u.pitch = 0.92;
+      let finished = false;
+      const end = () => {
+        if (finished) return;
+        finished = true;
+        clearInterval(typer);
+        done();
+      };
+      u.onend = end;
+      u.onerror = end;
+      setTimeout(end, 1500 + m.text.length * 120); // some browsers never fire onend
+      setTimeout(() => speechSynthesis.speak(u), 140); // after the squelch pip
+    } else {
+      setTimeout(() => {
+        clearInterval(typer);
+        done();
+      }, 900 + m.text.length * perChar);
+    }
+  }
+
+  private set(patch: Partial<RadioSnapshot>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((l) => l());
+  }
+
+  subscribe = (l: () => void) => {
+    this.listeners.add(l);
+    return () => {
+      this.listeners.delete(l);
+    };
+  };
+
+  getSnapshot = () => this.state;
+}
+
+let cachedVoice: SpeechSynthesisVoice | null | undefined;
+
+/** A British English voice if the system has one, else any English voice. */
+function pickVoice(): SpeechSynthesisVoice | null {
+  if (cachedVoice !== undefined && cachedVoice !== null) return cachedVoice;
+  const voices = speechSynthesis.getVoices();
+  if (!voices.length) return null;
+  const gb = voices.filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith('en-gb'));
+  const male = /male|daniel|george|ryan|arthur|oliver|thomas/i;
+  cachedVoice = gb.find((v) => male.test(v.name)) ?? gb[0] ?? voices.find((v) => v.lang.toLowerCase().startsWith('en')) ?? null;
+  return cachedVoice;
+}
