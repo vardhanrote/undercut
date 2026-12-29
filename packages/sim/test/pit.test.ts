@@ -100,3 +100,23 @@ describe('pit stops', () => {
     expect(a.race.hash()).toBe(b.race.hash());
   });
 });
+
+describe('AI and tyres', () => {
+  function secondLap(compound: Compound, wear = 0) {
+    const track = tracks.monza!;
+    const race = new Race(track, { seed: 1, carCount: 1, compounds: [compound] });
+    race.cars[0]!.tyres.wear = wear;
+    const driver = new AutoDriver(track, undefined, { gripScale: 0.9 });
+    for (let i = 0; i < Math.round(240 / SIM_DT); i++) {
+      race.step([driver.control(race.cars[0]!)]);
+      race.cars[0]!.tyres.wear = wear; // hold wear fixed to isolate it
+      for (const e of race.events) if (e.type === 'lap') return e.time;
+    }
+    throw new Error('no lap');
+  }
+
+  it('drives to the grip it has: softs faster than hards, worn tyres slower than new', () => {
+    expect(secondLap('soft')).toBeLessThan(secondLap('hard') - 1);
+    expect(secondLap('medium', 1)).toBeGreaterThan(secondLap('medium') + 5);
+  });
+});
