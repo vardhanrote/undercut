@@ -4,50 +4,29 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { AutoDriver } from '@undercut/sim';
+import { buildLayout, type Layout, type Quality } from '@undercut/trackside';
+import { buildVenue } from '@undercut/trackside/three';
 import type { DriveSession } from '@/lib/game/session';
-import { buildVenue, toWorld } from '@/lib/game/track-mesh';
 import { GreyboxCar, type CarHandle } from './GreyboxCar';
 
-const DAY = {
-  sky: '#9fb7c9',
-  fog: '#b9c6cf',
-  ground: '#3d5a2c',
-  venue: { asphalt: '#3b3b42', asphaltRubber: '#2e2e34', line: '#f4f4f6', kerbRed: '#e8002d', kerbWhite: '#f4f4f6', verge: '#4b6b35' },
-};
-const NIGHT = {
-  // Floodlit night race: dark sky, but the circuit itself is lit almost like day.
-  sky: '#070912',
-  fog: '#0c0f1c',
-  ground: '#1b2418',
-  venue: { asphalt: '#45454e', asphaltRubber: '#393940', line: '#f4f4f6', kerbRed: '#e8002d', kerbWhite: '#f0f0f4', verge: '#2c3d24' },
-};
+/** sim (x, y, z-up) -> three (x, y-up, z). */
+const toWorld = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 
-function Venue({ session }: { session: DriveSession }) {
-  const night = session.track.data.timeOfDay === 'night';
-  const pal = night ? NIGHT : DAY;
-  const venue = useMemo(() => buildVenue(session.track, pal.venue), [session, pal]);
-  const minZ = useMemo(() => Math.min(...session.track.z), [session]);
-  return (
-    <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, minZ - 0.4, 0]}>
-        <planeGeometry args={[9000, 9000]} />
-        <meshLambertMaterial color={pal.ground} />
-      </mesh>
-      {venue.verges.map((g, i) => (
-        <mesh key={`v${i}`} geometry={g}>
-          <meshLambertMaterial vertexColors side={THREE.DoubleSide} />
-        </mesh>
-      ))}
-      <mesh geometry={venue.surface}>
-        <meshLambertMaterial vertexColors side={THREE.DoubleSide} />
-      </mesh>
-      {[...venue.lines, ...venue.kerbs, venue.start].map((g, i) => (
-        <mesh key={`l${i}`} geometry={g}>
-          <meshLambertMaterial vertexColors side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} />
-        </mesh>
-      ))}
-    </group>
-  );
+/** ?quality=low|medium|high overrides; otherwise low on 4-thread-or-less machines. */
+function pickQuality(): Quality {
+  const q = new URLSearchParams(window.location.search).get('quality');
+  if (q === 'low' || q === 'medium' || q === 'high') return q;
+  return (navigator.hardwareConcurrency ?? 4) <= 4 ? 'low' : 'medium';
+}
+
+function Venue({ session, layout }: { session: DriveSession; layout: Layout }) {
+  const venue = useMemo(() => buildVenue(session.track, layout), [session, layout]);
+  useEffect(() => () => venue.dispose(), [venue]);
+  useFrame(({ clock }) => {
+    venue.update(clock.elapsedTime);
+    venue.startLights.set(session.getSnapshot().lightsOn);
+  });
+  return <primitive object={venue.group} />;
 }
 
 /**
@@ -122,20 +101,20 @@ function Simulation({ session }: { session: DriveSession }) {
 }
 
 export default function DriveScene({ session }: { session: DriveSession }) {
-  const night = session.track.data.timeOfDay === 'night';
-  const pal = night ? NIGHT : DAY;
+  const layout = useMemo(() => buildLayout(session.track, { quality: pickQuality() }), [session]);
+  const S = layout.style;
   return (
     <Canvas
-      dpr={[0.75, 1]}
-      gl={{ antialias: true, powerPreference: 'high-performance' }}
-      camera={{ fov: 58, near: 0.3, far: 3000 }}
+      dpr={layout.quality === 'low' ? 0.75 : [0.85, 1]}
+      gl={{ antialias: layout.quality !== 'low', powerPreference: 'high-performance' }}
+      camera={{ fov: 58, near: 0.5, far: 3500 }}
       style={{ position: 'absolute', inset: 0 }}
     >
-      <color attach="background" args={[pal.sky]} />
-      <fog attach="fog" args={[pal.fog, 250, night ? 1100 : 1800]} />
-      <hemisphereLight args={[night ? '#c8d0ff' : '#dfe9f3', pal.ground, night ? 1.5 : 1.4]} />
-      <directionalLight position={[300, 500, 200]} intensity={night ? 1.4 : 1.8} color={night ? '#eef2ff' : '#fff6e5'} />
-      <Venue session={session} />
+      <color attach="background" args={[S.sky]} />
+      <fog attach="fog" args={[S.fog, S.fogNear, S.fogFar]} />
+      <hemisphereLight args={[S.hemiSky, S.hemiGround, S.hemiIntensity]} />
+      <directionalLight position={[300, 500, 200]} intensity={S.sunIntensity} color={S.sunColor} />
+      <Venue session={session} layout={layout} />
       <Simulation session={session} />
       <DevFrameHook session={session} />
     </Canvas>

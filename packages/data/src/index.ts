@@ -36,13 +36,14 @@ export interface TrackData {
   points: [number, number, number][];
 }
 
-export const TRACKS = {
+import { TRACK_IDS, type TrackId } from './ids';
+
+export { TRACK_IDS, type TrackId };
+
+export const TRACKS: Record<TrackId, TrackData> = {
   monza: monza as TrackData,
   bahrain: bahrain as TrackData,
-} satisfies Record<string, TrackData>;
-
-export type TrackId = keyof typeof TRACKS;
-export const TRACK_IDS = Object.keys(TRACKS) as TrackId[];
+};
 
 export function getTrack(id: string): TrackData | undefined {
   return (TRACKS as Record<string, TrackData>)[id];
