@@ -2,6 +2,7 @@ import { basicLine } from '@/lib/tactical/basicEngineer';
 import { RadioGate, type RadioMessage } from '@/lib/tactical/radioGate';
 import { TriggerEngine, type TacticalEvent } from '@/lib/tactical/triggers';
 import type { TacticalView } from '@/lib/tactical/view';
+import { planSpeech, rankVoice } from './voice';
 import type { RaceAudio } from './audio';
 import type { DriveSession } from './session';
 
@@ -199,7 +200,10 @@ export class RadioController {
     if (m) this.speak(m);
   }
 
-  private speak(m: RadioMessage) {
+  private speak(msg: RadioMessage) {
+    // Plan the delivery first: it may ease in with an opener, and the subtitles show what is said.
+    const plan = planSpeech(msg.text, msg.priority);
+    const m: RadioMessage = { ...msg, text: plan.text };
     this.set({ current: { ...m, shownChars: 0 }, speaking: true });
     const done = () => {
       this.audio?.radioSquelch(false);
@@ -219,11 +223,7 @@ export class RadioController {
     if (this.state.voice && typeof speechSynthesis !== 'undefined') {
       this.audio?.radioSquelch(true);
       this.audio?.duck(true);
-      const u = new SpeechSynthesisUtterance(m.text);
       const voice = pickVoice();
-      if (voice) u.voice = voice;
-      u.rate = 1.08;
-      u.pitch = 0.92;
       let finished = false;
       const end = () => {
         if (finished) return;
@@ -231,10 +231,26 @@ export class RadioController {
         clearInterval(typer);
         done();
       };
-      u.onend = end;
-      u.onerror = end;
-      setTimeout(end, 1500 + m.text.length * 120); // some browsers never fire onend
-      setTimeout(() => speechSynthesis.speak(u), 140); // after the squelch pip
+      // Phrase by phrase, each with its own pitch, pace and breath after it.
+      const sayPart = (i: number) => {
+        if (finished) return;
+        const part = plan.parts[i];
+        if (!part) return end();
+        const u = new SpeechSynthesisUtterance(part.text);
+        if (voice) {
+          u.voice = voice;
+          u.lang = voice.lang;
+        }
+        u.rate = part.rate;
+        u.pitch = part.pitch;
+        u.volume = part.volume;
+        u.onend = () => (part.pauseMs ? setTimeout(() => sayPart(i + 1), part.pauseMs) : sayPart(i + 1));
+        u.onerror = end;
+        speechSynthesis.speak(u);
+      };
+      const pauses = plan.parts.reduce((a, p) => a + p.pauseMs, 0);
+      setTimeout(end, 2000 + pauses + m.text.length * 120); // some browsers never fire onend
+      setTimeout(() => sayPart(0), 140); // after the squelch pip
     } else {
       setTimeout(() => {
         clearInterval(typer);
@@ -258,15 +274,20 @@ export class RadioController {
   getSnapshot = () => this.state;
 }
 
-let cachedVoice: SpeechSynthesisVoice | null | undefined;
+let cachedVoice: SpeechSynthesisVoice | null = null;
+if (typeof speechSynthesis !== 'undefined') {
+  // Neural voices (Edge's "Online (Natural)") often arrive after the first list: pick again then.
+  speechSynthesis.addEventListener?.('voiceschanged', () => (cachedVoice = null));
+}
 
-/** A British English voice if the system has one, else any English voice. */
+/** The most human-sounding English voice on this system (neural first, then British, then male). */
 function pickVoice(): SpeechSynthesisVoice | null {
-  if (cachedVoice !== undefined && cachedVoice !== null) return cachedVoice;
-  const voices = speechSynthesis.getVoices();
-  if (!voices.length) return null;
-  const gb = voices.filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith('en-gb'));
-  const male = /male|daniel|george|ryan|arthur|oliver|thomas/i;
-  cachedVoice = gb.find((v) => male.test(v.name)) ?? gb[0] ?? voices.find((v) => v.lang.toLowerCase().startsWith('en')) ?? null;
+  if (cachedVoice) return cachedVoice;
+  const ranked = speechSynthesis
+    .getVoices()
+    .map((v) => ({ v, score: rankVoice(v) }))
+    .filter((x) => x.score >= 0)
+    .sort((a, b) => b.score - a.score);
+  cachedVoice = ranked[0]?.v ?? null;
   return cachedVoice;
 }

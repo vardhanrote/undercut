@@ -16,7 +16,7 @@ export function SelectHeader({ step }: { step: 0 | 1 }) {
             key={label}
             aria-current={i === step ? 'step' : undefined}
             className={`speed-cut py-1 pl-3 pr-6 ${
-              i === step ? 'bg-red text-signal' : i < step ? 'bg-graphite text-signal' : 'bg-asphalt text-smoke'
+              i === step ? 'bg-red text-paper' : i < step ? 'bg-tarmac text-paper' : 'bg-asphalt text-smoke'
             }`}
           >
             <span className="tabular mr-1.5 text-xs opacity-70">{i + 1}</span>

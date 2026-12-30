@@ -6,7 +6,7 @@ import type { RadioController, RadioSnapshot } from '@/lib/game/radio';
 const AGENT = {
   engineer: { name: 'Engineer', colour: 'var(--color-signal)' },
   strategist: { name: 'Strategist', colour: 'var(--color-purple)' },
-  tyreEnergy: { name: 'Tyres & energy', colour: 'var(--color-deploy)' },
+  tyreEnergy: { name: 'Tyres & energy', colour: 'var(--color-wet)' },
 } as const;
 
 const TYRE = { soft: 'softs', medium: 'mediums', hard: 'hards' } as const;
@@ -53,7 +53,7 @@ export function RadioCard({ radio, teamColour }: { radio: RadioController; teamC
       aria-live="polite"
     >
       {m && (
-        <div className="animate-[toast-in_var(--dur-wipe)_var(--ease-broadcast)] bg-carbon/90 backdrop-blur">
+        <div className="animate-[toast-in_var(--dur-wipe)_var(--ease-broadcast)] bg-asphalt/90 backdrop-blur">
           <header className="flex items-center gap-3 py-1.5 pl-0 pr-3">
             {/* Team colour is team data, not a UI token. */}
             <span className="h-7 w-1.5" style={{ background: teamColour }} />
@@ -71,12 +71,12 @@ export function RadioCard({ radio, teamColour }: { radio: RadioController; teamC
         </div>
       )}
       {r.boxCall && (
-        <div className="speed-cut mt-px flex items-center gap-2 bg-red py-1.5 pl-4 pr-8 font-timing text-sm font-semibold">
+        <div className="speed-cut mt-px flex items-center gap-2 bg-red text-paper py-1.5 pl-4 pr-8 font-timing text-sm font-semibold">
           Press B to box for {TYRE[r.boxCall]}
         </div>
       )}
       {(thought || r.thinking > 0) && (
-        <div className="mt-px flex items-start gap-2 bg-carbon/80 px-4 py-1.5 font-timing text-xs backdrop-blur">
+        <div className="mt-px flex items-start gap-2 bg-asphalt/80 px-4 py-1.5 font-timing text-xs backdrop-blur">
           {r.thinking > 0 && !thought ? (
             <span className="text-smoke">Pit wall is talking it over…</span>
           ) : thought ? (
@@ -89,7 +89,7 @@ export function RadioCard({ radio, teamColour }: { radio: RadioController; teamC
           ) : null}
         </div>
       )}
-      {r.mode === 'basic' && r.reason && <div className="mt-px bg-carbon/80 px-4 py-1.5 font-timing text-xs text-yellow backdrop-blur">{BASIC_REASON[r.reason]}</div>}
+      {r.mode === 'basic' && r.reason && <div className="mt-px bg-yellow px-4 py-1.5 font-timing text-xs text-tarmac">{BASIC_REASON[r.reason]}</div>}
     </section>
   );
 }

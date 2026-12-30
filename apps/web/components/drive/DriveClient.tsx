@@ -72,7 +72,7 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
         </>
       )}
       {setting && <QualityPicker setting={setting} detected={detected} onChange={choose} time={time} onTimeChange={setTime} />}
-      <Link href="/race" className="absolute bottom-5 left-4 font-timing text-base text-smoke hover:text-signal md:left-6">
+      <Link href="/race" className="absolute bottom-5 left-4 bg-asphalt/80 px-3 py-1.5 font-timing text-base text-signal backdrop-blur hover:text-red md:left-6">
         Back to circuits
       </Link>
     </main>

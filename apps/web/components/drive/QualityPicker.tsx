@@ -21,8 +21,8 @@ function Segmented<T extends string>({
 }) {
   return (
     <div className="flex items-center gap-2" role="group" aria-label={label}>
-      <span className="font-timing text-sm text-smoke">{label}</span>
-      <div className="flex bg-carbon/80 p-0.5 backdrop-blur">
+      <span className="bg-asphalt/80 px-1.5 py-1 font-timing text-sm text-smoke backdrop-blur">{label}</span>
+      <div className="flex bg-asphalt/80 p-0.5 backdrop-blur">
         {options.map((o) => (
           <button
             key={o}
@@ -32,7 +32,7 @@ function Segmented<T extends string>({
               onChange(o);
               e.currentTarget.blur(); // keep Space free for DRS
             }}
-            className={`px-2.5 py-1 font-timing text-sm transition-colors duration-150 ${o === value ? 'bg-red text-signal' : 'text-smoke hover:text-signal'}`}
+            className={`px-2.5 py-1 font-timing text-sm transition-colors duration-150 ${o === value ? 'bg-red text-paper' : 'text-smoke hover:text-signal'}`}
           >
             {render(o)}
           </button>

@@ -70,7 +70,7 @@ export function TeamSelect({ trackId }: { trackId: TrackId }) {
     <div className="grid min-h-0 flex-1 gap-6 px-6 pb-8 md:px-10 lg:grid-cols-[minmax(300px,4fr)_8fr] lg:gap-10">
       <section className="flex flex-col justify-center gap-6" aria-label="Teams">
         <div>
-          <h1 className="text-4xl font-bold italic leading-none md:text-5xl">Choose your team</h1>
+          <h1 className="display text-5xl md:text-7xl">Choose your team</h1>
           <p className="mt-3 font-timing text-base text-smoke">
             {track.name}.{' '}
             <Link href="/race" className="text-signal underline-offset-4 hover:underline">
@@ -89,11 +89,11 @@ export function TeamSelect({ trackId }: { trackId: TrackId }) {
                     aria-checked={on}
                     onClick={() => setLaps(n)}
                     className={`flex flex-col items-start px-4 py-1.5 font-timing transition-colors duration-[var(--dur-wipe)] ${
-                      on ? 'bg-signal text-carbon' : 'bg-asphalt/60 text-signal hover:bg-graphite'
+                      on ? 'bg-red text-paper' : 'bg-asphalt text-signal hover:bg-graphite/60'
                     }`}
                   >
                     <span className="text-lg font-semibold leading-tight">{n} laps</span>
-                    <span className={`text-xs ${on ? 'text-carbon/60' : 'text-smoke'}`}>about {minutes(n)} min</span>
+                    <span className={`text-xs ${on ? 'text-paper/75' : 'text-smoke'}`}>about {minutes(n)} min</span>
                   </button>
                 );
               })}
@@ -111,7 +111,7 @@ export function TeamSelect({ trackId }: { trackId: TrackId }) {
                   onClick={() => setIndex(i)}
                   onDoubleClick={() => router.push(`/drive/${trackId}?team=${t.id}&laps=${laps}`)}
                   className={`flex w-full items-center gap-3 py-2 pl-3 pr-8 text-left transition-colors duration-[var(--dur-wipe)] ${
-                    active ? 'speed-cut bg-signal text-carbon' : 'bg-asphalt/60 text-signal hover:bg-graphite'
+                    active ? 'speed-cut bg-red text-paper' : 'bg-asphalt text-signal hover:bg-graphite/60'
                   }`}
                 >
                   {/* Livery colours are team data, not UI tokens. */}
@@ -120,7 +120,7 @@ export function TeamSelect({ trackId }: { trackId: TrackId }) {
                     <span className="flex-[2]" style={{ background: t.livery.secondary }} />
                   </span>
                   <span className="flex-1 text-lg font-semibold italic leading-tight">{t.name}</span>
-                  <span className={`font-timing text-sm ${active ? 'text-carbon/60' : 'text-smoke'}`}>{t.short}</span>
+                  <span className={`font-timing text-sm ${active ? 'text-paper/75' : 'text-smoke'}`}>{t.short}</span>
                 </button>
               </li>
             );
@@ -147,7 +147,7 @@ export function TeamSelect({ trackId }: { trackId: TrackId }) {
           </div>
           <Link
             href={href}
-            className="speed-cut inline-flex h-14 shrink-0 items-center self-start bg-red pl-8 pr-12 font-timing text-xl font-semibold text-signal transition-[filter] duration-[var(--dur-wipe)] hover:brightness-110 xl:self-auto"
+            className="speed-cut inline-flex h-14 shrink-0 items-center self-start bg-red pl-8 pr-12 font-timing text-xl font-semibold text-paper transition-[filter] duration-[var(--dur-wipe)] hover:brightness-110 xl:self-auto"
           >
             Go to the grid
           </Link>

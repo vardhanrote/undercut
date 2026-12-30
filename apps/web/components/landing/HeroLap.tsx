@@ -78,7 +78,9 @@ export function HeroLap({ trackId }: { trackId: TrackId }) {
       const lapT = Math.min(t, replay.lapTime);
       const s = distanceAt(replay, lapT, lengthM) % lengthM;
       const i = Math.floor(s / ptStep) % geo.points.length;
-      const [x, y] = geo.points[i]!;
+      const pt = geo.points[i];
+      if (!pt) return; // e.g. a hot reload swapped the geometry under a running frame
+      const [x, y] = pt;
       carRef.current?.setAttribute('transform', `translate(${x} ${y})`);
       trailRef.current?.setAttribute('stroke-dashoffset', String(-(s - TRAIL_M)));
       const k = Math.min(replay.speedKph.length - 1, Math.floor(s / track.reference.stepM));
@@ -182,7 +184,7 @@ export function HeroLap({ trackId }: { trackId: TrackId }) {
                 sectorRefs.current[n] = el;
               }}
               data-state="idle"
-              className="speed-cut flex h-8 items-center justify-between bg-asphalt px-3 font-timing text-sm text-smoke transition-colors duration-200 data-[state=done]:bg-purple data-[state=done]:text-signal data-[state=live]:bg-graphite data-[state=live]:text-signal"
+              className="speed-cut flex h-8 items-center justify-between bg-asphalt px-3 font-timing text-sm text-smoke transition-colors duration-200 data-[state=done]:bg-purple data-[state=done]:text-paper data-[state=live]:bg-graphite data-[state=live]:text-signal"
             >
               <span>Sector {n + 1}</span>
               <span

@@ -93,7 +93,7 @@ export function SoundToggle({ session, radio }: { session: DriveSession; radio?:
       type="button"
       onClick={toggle}
       aria-pressed={on}
-      className="absolute bottom-5 right-4 flex items-center gap-2 bg-carbon/80 px-3 py-1.5 font-timing text-base text-signal backdrop-blur transition-colors duration-[var(--dur-wipe)] hover:bg-graphite focus-visible:outline focus-visible:outline-2 focus-visible:outline-red md:right-6"
+      className="absolute bottom-5 right-4 flex items-center gap-2 bg-asphalt/80 px-3 py-1.5 font-timing text-base text-signal backdrop-blur transition-colors duration-[var(--dur-wipe)] hover:bg-graphite focus-visible:outline focus-visible:outline-2 focus-visible:outline-red md:right-6"
     >
       <SpeakerIcon on={on} />
       {on ? 'Sound on' : 'Sound off'}

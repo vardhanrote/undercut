@@ -1,7 +1,10 @@
 /**
  * Race sound, synthesised live with Web Audio: no audio files.
- * - Engine: a V6 turbo-hybrid voice. Firing frequency = rpm / 20 (6 cylinders, 4-stroke),
- *   built from a few detuned oscillators through a soft clipper and a throttle-driven filter.
+ * - Engine: a V6 turbo-hybrid voice. Firing frequency = rpm / 20 (6 cylinders, 4-stroke).
+ *   Built additively from smooth harmonics of the half-order (the V6 "growl" under the wail),
+ *   two slightly detuned copies for width, a gentle saturation, a soft low-pass that opens with
+ *   throttle, an exhaust roar of filtered noise and a faint turbo whistle. No square or saw
+ *   waves: those are what made v1 sound buzzy and harsh.
  * - Gear shifts: a short torque cut and a pop.
  * - Tyre squeal: band-passed noise when the car is sliding or locking up.
  * - The nearest rival: a second, quieter engine voice that swells as it gets close.
@@ -10,6 +13,8 @@
  */
 
 const KEY = 'undercut.sound';
+/** Overall level: lower than v1, which was tiring after a few laps. */
+const MASTER = 0.45;
 
 export function loadSoundOn(): boolean {
   try {
@@ -67,52 +72,101 @@ function clipCurve(amount: number) {
   return curve;
 }
 
-/** One engine: oscillators at the firing frequency and its neighbours, clipped and filtered. */
+/**
+ * Harmonic recipe, indexed in half-orders of the firing frequency (k = 2 is the firing note).
+ * Strong firing note and its octave, small half-orders for the V6 character, fast roll-off on top.
+ */
+const ENGINE_HARMONICS: Record<number, number> = {
+  1: 0.2, 2: 1, 3: 0.16, 4: 0.46, 5: 0.07, 6: 0.22, 8: 0.11, 10: 0.05, 12: 0.025, 14: 0.012,
+};
+
+function engineWave(ctx: AudioContext) {
+  const n = 16;
+  const real = new Float32Array(n);
+  const imag = new Float32Array(n);
+  for (const [k, a] of Object.entries(ENGINE_HARMONICS)) imag[Number(k)] = a;
+  return ctx.createPeriodicWave(real, imag);
+}
+
+/** One engine: smooth additive tone, exhaust roar and turbo whistle, filtered by throttle. */
 class EngineVoice {
   readonly out: GainNode;
-  private oscs: { osc: OscillatorNode; ratio: number }[] = [];
+  private tones: { osc: OscillatorNode; detune: number }[] = [];
   private filter: BiquadFilterNode;
+  private roar: GainNode;
+  private roarBand: BiquadFilterNode;
+  private turbo: OscillatorNode;
+  private turboGain: GainNode;
 
-  constructor(private ctx: AudioContext, level: number) {
+  constructor(private ctx: AudioContext, level: number, noise: AudioBuffer) {
     this.out = ctx.createGain();
     this.out.gain.value = 0;
+
+    const mix = ctx.createGain();
+    mix.gain.value = level * 0.55;
+    const wave = engineWave(ctx);
+    for (const [detune, pan] of [[-6, -0.15], [6, 0.15]] as const) {
+      const osc = ctx.createOscillator();
+      osc.setPeriodicWave(wave);
+      osc.detune.value = detune;
+      const p = ctx.createStereoPanner();
+      p.pan.value = pan;
+      osc.connect(p).connect(mix);
+      osc.start();
+      this.tones.push({ osc, detune });
+    }
+
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = clipCurve(1.15); // barely there: warmth, not fuzz
+    shaper.oversample = '2x';
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 55;
     this.filter = ctx.createBiquadFilter();
     this.filter.type = 'lowpass';
-    this.filter.Q.value = 2.5;
-    const shaper = ctx.createWaveShaper();
-    shaper.curve = clipCurve(2.2);
-    shaper.oversample = '2x';
-    const mix = ctx.createGain();
-    mix.gain.value = level;
-    const parts: [OscillatorType, number, number, number][] = [
-      ['sawtooth', 1, 0.5, 0],
-      ['sawtooth', 1, 0.35, 7],
-      ['square', 0.5, 0.3, 0],
-      ['triangle', 2, 0.25, -5],
-      ['sawtooth', 3, 0.08, 3],
-    ];
-    for (const [type, ratio, g, detune] of parts) {
-      const osc = ctx.createOscillator();
-      osc.type = type;
-      osc.detune.value = detune;
-      const gain = ctx.createGain();
-      gain.gain.value = g;
-      osc.connect(gain).connect(mix);
-      osc.start();
-      this.oscs.push({ osc, ratio });
-    }
-    mix.connect(shaper).connect(this.filter).connect(this.out);
+    this.filter.Q.value = 0.6; // no resonant peak: that whistle was part of the harshness
+    const shelf = ctx.createBiquadFilter();
+    shelf.type = 'highshelf';
+    shelf.frequency.value = 4500;
+    shelf.gain.value = -9;
+    mix.connect(shaper).connect(hp).connect(this.filter).connect(shelf).connect(this.out);
+
+    // Exhaust roar: pink noise in a band that follows the firing note.
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    src.loop = true;
+    this.roarBand = ctx.createBiquadFilter();
+    this.roarBand.type = 'bandpass';
+    this.roarBand.Q.value = 1.4;
+    this.roar = ctx.createGain();
+    this.roar.gain.value = 0;
+    src.connect(this.roarBand).connect(this.roar).connect(this.out);
+    src.start(0, Math.random());
+
+    // Turbo whistle: a quiet sine well above the engine note.
+    this.turbo = ctx.createOscillator();
+    this.turbo.type = 'sine';
+    this.turboGain = ctx.createGain();
+    this.turboGain.gain.value = 0;
+    this.turbo.connect(this.turboGain).connect(this.out);
+    this.turbo.start();
   }
 
   set(rpm: number, load: number, level: number, t: number) {
-    const f = Math.max(30, rpm / 20);
-    for (const { osc, ratio } of this.oscs) osc.frequency.setTargetAtTime(f * ratio, t, 0.015);
-    this.filter.frequency.setTargetAtTime(500 + f * (2 + load * 5), t, 0.03);
-    this.out.gain.setTargetAtTime(level, t, 0.04);
+    const f = Math.max(30, rpm / 20); // firing frequency
+    const half = f / 2; // the wave's fundamental is the half-order
+    for (const { osc } of this.tones) osc.frequency.setTargetAtTime(half, t, 0.02);
+    this.filter.frequency.setTargetAtTime(Math.min(9000, 900 + f * (1.6 + load * 3.2)), t, 0.05);
+    this.roarBand.frequency.setTargetAtTime(f * 2, t, 0.05);
+    this.roar.gain.setTargetAtTime(0.02 + load * 0.07, t, 0.06);
+    this.turbo.frequency.setTargetAtTime(2200 + rpm * 0.22, t, 0.25); // spools slower than the engine
+    this.turboGain.gain.setTargetAtTime(load * 0.012, t, 0.3);
+    this.out.gain.setTargetAtTime(level, t, 0.05);
   }
 
   dispose() {
-    for (const { osc } of this.oscs) osc.stop();
+    for (const { osc } of this.tones) osc.stop();
+    this.turbo.stop();
     this.out.disconnect();
   }
 }
@@ -120,6 +174,9 @@ class EngineVoice {
 export class RaceAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** After the master fader: radio sounds go here so ducking the car doesn't bury them. */
+  private bus: AudioNode | null = null;
+  private hiss: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private engine: EngineVoice | null = null;
   private rival: EngineVoice | null = null;
   private squeal: GainNode | null = null;
@@ -140,7 +197,7 @@ export class RaceAudio {
     const t = this.ctx.currentTime;
     if (on) {
       await this.ctx.resume();
-      this.master.gain.setTargetAtTime(0.55, t, 0.1);
+      this.master.gain.setTargetAtTime(MASTER, t, 0.1);
     } else {
       this.master.gain.setTargetAtTime(0, t, 0.05);
     }
@@ -158,10 +215,11 @@ export class RaceAudio {
     comp.ratio.value = 4;
     master.connect(comp).connect(ctx.destination);
     this.master = master;
+    this.bus = comp;
 
-    this.engine = new EngineVoice(ctx, 0.5);
+    this.engine = new EngineVoice(ctx, 0.5, this.noise);
     this.engine.out.connect(master);
-    this.rival = new EngineVoice(ctx, 0.35);
+    this.rival = new EngineVoice(ctx, 0.3, this.noise);
     const rivalPan = ctx.createStereoPanner();
     rivalPan.pan.value = 0.25;
     this.rival.out.connect(rivalPan).connect(master);
@@ -211,7 +269,7 @@ export class RaceAudio {
       rpm = 9500 + Math.sin(t * 9) * 400;
       load = 0.6;
     }
-    this.engine.set(rpm, load, 0.35 + load * 0.65, t);
+    this.engine.set(rpm, load, 0.4 + load * 0.6, t);
 
     if (a.gear !== this.lastGear && this.lastGear !== 0) this.shift(a.gear > this.lastGear, t);
     this.lastGear = a.gear;
@@ -238,10 +296,10 @@ export class RaceAudio {
     pop.buffer = this.noise;
     const f = ctx.createBiquadFilter();
     f.type = 'bandpass';
-    f.frequency.value = up ? 380 : 260;
-    f.Q.value = 1.2;
+    f.frequency.value = up ? 320 : 220;
+    f.Q.value = 1.6;
     const pg = ctx.createGain();
-    pg.gain.setValueAtTime(up ? 0.9 : 0.6, t);
+    pg.gain.setValueAtTime(up ? 0.5 : 0.35, t);
     pg.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
     pop.connect(f).connect(pg).connect(this.master!);
     pop.start(t, Math.random());
@@ -279,6 +337,7 @@ export class RaceAudio {
     burst.connect(band).connect(g).connect(this.master);
     burst.start(t, Math.random());
     burst.stop(t + 0.15);
+    this.radioHiss(open, t);
     if (open) {
       const pip = ctx.createOscillator();
       pip.frequency.value = 1400;
@@ -292,10 +351,42 @@ export class RaceAudio {
     }
   }
 
+  /** A faint band-limited hiss with a slow flutter while the channel is open: it sounds like radio. */
+  private radioHiss(open: boolean, t: number) {
+    const ctx = this.ctx!;
+    if (this.hiss) {
+      const old = this.hiss;
+      old.gain.gain.setTargetAtTime(0, t, 0.04);
+      old.src.stop(t + 0.3);
+      this.hiss = null;
+    }
+    if (!open || !this.bus || !this.noise) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1900;
+    band.Q.value = 0.7;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(0.028, t + 0.08);
+    const flutter = ctx.createOscillator();
+    flutter.frequency.value = 0.7 + Math.random() * 0.6;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.008;
+    flutter.connect(depth).connect(gain.gain);
+    flutter.start(t);
+    src.connect(band).connect(gain).connect(this.bus);
+    src.start(t, Math.random());
+    src.onended = () => flutter.stop();
+    this.hiss = { src, gain };
+  }
+
   /** Lower the car's sound while the engineer speaks. */
   duck(on: boolean) {
     if (!this.ctx || !this.master || !this.on) return;
-    this.master.gain.setTargetAtTime(on ? 0.22 : 0.55, this.ctx.currentTime, on ? 0.05 : 0.3);
+    this.master.gain.setTargetAtTime(on ? MASTER * 0.4 : MASTER, this.ctx.currentTime, on ? 0.05 : 0.3);
   }
 
   dispose() {

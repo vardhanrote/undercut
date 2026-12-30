@@ -264,21 +264,22 @@ FastF1 gives the line cars actually drove, not the track edges, so **track width
 ### 3.2 Brand identity
 - **Name:** **UNDERCUT**, with the tagline *Autonomous Race Intelligence*. The undercut is the classic strategy move of pitting early to jump a rival, which is exactly what the agents do.
 - **Wordmark:** wide, slanted capitals with one diagonal "cut" slicing through the U. Favicon/monogram: **U/**.
-- **Colours** (the classic F1 red / black / white, plus the sport's timing conventions):
+- **Colours** ("pit wall in daylight", since Dec 2026: light paddock surfaces, ink text, Racing Red as the one loud colour, plus the sport's timing conventions. The first dark theme read as a generic dark dashboard):
 
 | Token | Hex | Use |
 |---|---|---|
-| Racing Red | `#E8002D` | Primary colour: buttons, live indicators, focus |
-| Carbon | `#0A0A0F` | Page background |
-| Asphalt | `#15151E` | Panels |
-| Graphite | `#2A2A35` | Borders, grid lines |
-| Signal White | `#F4F4F6` | Text |
+| Racing Red | `#E8002D` | Primary colour: buttons, selection, live indicators, focus |
+| Carbon (page) | `#E6E6E6` | Page background, with a faint telemetry grid |
+| Asphalt (panel) | `#FFFFFF` | Panels and HUD cards |
+| Graphite (line) | `#C8C8C8` | Borders, inactive states |
+| Signal (ink) | `#141414` | Text |
+| Paper / Tarmac | `#FFFFFF` / `#161616` | Fixed white (text on red) and fixed dark (start-light gantry, tyre badges) |
 | Sector Purple / Green / Yellow | `#A238FF` / `#00D26A` / `#FFD12E` | Fastest overall / personal best / slower |
 | Tyres: Soft / Medium / Hard / Inter / Wet | `#FF2D2D` / `#FFD12E` / `#F4F4F6` / `#39B54A` / `#1E90FF` | Tyre icons, stint charts, sidewall stripes |
 | ERS Deploy / Harvest | `#00E5FF` / `#FF9F1C` | Energy bar, telemetry |
 
 - **Typography:** Titillium Web (headlines), Barlow Condensed (timing tower, labels), JetBrains Mono with fixed-width digits (telemetry numbers). All free, served with `next/font`.
-- **Visual motifs:** faint carbon-fibre weave, 12° diagonal "speed cuts" on panels and transitions, kerb-stripe dividers, telemetry-graph-paper grids, chequered accents used sparingly.
+- **Visual motifs:** red-and-white kerb dividers, heavy slanted uppercase headlines, 12° diagonal "speed cuts" on panels and transitions, kerb-stripe dividers, telemetry-graph-paper grids, chequered accents used sparingly.
 
 ### 3.3 Circuits that look real
 - **Geometry:** the real centreline from FastF1 X/Y **plus elevation from the Z coordinate**, smoothed with splines. Banking is estimated from curvature (an approximation, stated openly).
@@ -349,7 +350,7 @@ FastF1 gives the line cars actually drove, not the track edges, so **track width
 | **Engineering** (for recruiters) | Interactive system diagram with **real events pulsing through it**, eval results, links to Langfuse traces |
 
 - **Motion system:** Motion for UI, GSAP for scroll, react-three-fiber for 3D. Shared timing tokens: about 250 ms broadcast-style diagonal wipes, fast in and slow out. Page transitions use the 12° speed cut. Respects `prefers-reduced-motion`.
-- **Sound:** an engine synthesised live from RPM with Web Audio, gear-shift pops, tyre squeal, crowd ambience, the radio squelch/beep. Muted until the visitor presses a clear sound toggle, because browsers block autoplay.
+- **Sound:** an engine synthesised live from RPM with Web Audio (smooth additive V6 harmonics, exhaust roar, turbo whistle), a team radio voice with phrase-by-phrase intonation and a radio hiss bed, gear-shift pops, tyre squeal, crowd ambience, the radio squelch/beep. Muted until the visitor presses a clear sound toggle, because browsers block autoplay.
 
 ### 3.7 Rendering performance (so it still runs on your laptop)
 
