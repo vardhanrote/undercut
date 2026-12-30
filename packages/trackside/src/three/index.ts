@@ -9,6 +9,7 @@ import { buildStructures, type StartLightRig } from './structures';
 import { buildSurfaces, surfaceMaterials } from './surface';
 
 export type { StartLightRig } from './structures';
+export { SEG, SEG_CLASSES, SEG_STEP, segColour, buildSegmentationGround, type SegClass } from './segmentation';
 export { sunDirection } from './sky';
 
 export interface Venue {
@@ -18,6 +19,11 @@ export interface Venue {
   sky: THREE.Object3D;
   /** Unit vector towards the sun, for the directional light. */
   sunDir: THREE.Vector3;
+  /**
+   * For the vision exporter: the ground meshes (hidden in the label pass, replaced by the
+   * segmentation ground), decals lying on them (skid marks) and the far terrain (grass).
+   */
+  parts: { ground: THREE.Object3D[]; decals: THREE.Object3D[]; terrain: THREE.Object3D };
   /** Advance venue animation (crowd, flags) to time t seconds and follow the camera with the sky. */
   update(t: number, camera: THREE.Camera): void;
   dispose(): void;
@@ -29,13 +35,16 @@ export function buildVenue(track: Track, layout: Layout): Venue {
   group.name = `venue:${track.data.id}`;
   const surfaces = buildSurfaces(track, layout);
   const mats = surfaceMaterials();
-  group.add(new THREE.Mesh(surfaces.base, mats.base), new THREE.Mesh(surfaces.asphalt, mats.asphalt), new THREE.Mesh(surfaces.paint, mats.paint));
-  group.add(buildTerrain(layout));
+  const ground = [new THREE.Mesh(surfaces.base, mats.base), new THREE.Mesh(surfaces.asphalt, mats.asphalt), new THREE.Mesh(surfaces.paint, mats.paint)];
+  group.add(...ground);
+  const terrain = buildTerrain(layout);
+  group.add(terrain);
   group.add(...buildBarriers(track, layout));
   const structures = buildStructures(track, layout);
   group.add(...structures.objects);
   group.add(...buildTrees(layout));
-  group.add(...buildAdBoards(track, layout), ...buildSausages(track, layout), ...buildSkids(track, layout));
+  const decals = buildSkids(track, layout);
+  group.add(...buildAdBoards(track, layout), ...buildSausages(track, layout), ...decals);
   // Static scenery never moves: skip per-frame matrix updates.
   group.traverse((o) => {
     o.matrixAutoUpdate = false;
@@ -48,6 +57,7 @@ export function buildVenue(track: Track, layout: Layout): Venue {
     sky,
     sunDir: sunDirection(layout.style),
     startLights: structures.lights,
+    parts: { ground, decals, terrain },
     update(t, camera) {
       structures.crowdTime.value = t;
       sky.position.copy(camera.position);
