@@ -21,10 +21,11 @@ About one frame per second, so 4,000 frames take about an hour. The same seed gi
 
 ## 2. Zip it
 
-In PowerShell, from the repo root:
+From the repo root (don't use `Compress-Archive`: Windows PowerShell writes backslashes into the
+zip's paths and Kaggle rejects the upload):
 
 ```powershell
-Compress-Archive -Path tools\vision-py\datasets\synth-v1 -DestinationPath tools\vision-py\datasets\synth-v1.zip -Force
+python -c "import shutil; shutil.make_archive('tools/vision-py/datasets/synth-v1', 'zip', 'tools/vision-py/datasets', 'synth-v1')"
 ```
 
 ## 3. Kaggle (free GPU)
