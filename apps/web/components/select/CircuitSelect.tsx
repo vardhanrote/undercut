@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { TRACKS, TRACK_IDS, type TrackId } from '@undercut/data';
-import { RACE_LAPS } from '@/lib/game/constants';
 import { formatLapTime } from '@/lib/track-geometry';
 import { CountUp } from './CountUp';
 import { stageModel } from './stageModel';
@@ -48,13 +47,13 @@ export function CircuitSelect({ initial }: { initial?: TrackId }) {
     { label: 'DRS zones', value: t.drsZones.length, format: (v) => String(Math.round(v)) },
     { label: 'Elevation change', value: t.elevationRangeM, format: (v) => `${v.toFixed(0)} m` },
     { label: '2025 pole lap', value: t.reference.lapTimeS, format: (v) => formatLapTime(v) },
-    { label: 'Race', value: RACE_LAPS, format: (v) => `${Math.round(v)} laps` },
+    { label: 'Pit stop loss', value: Number(t.pitLossS?.normal ?? 24), format: (v) => `${v.toFixed(1)} s` },
   ];
 
   return (
     <div className="grid min-h-0 flex-1 gap-6 px-6 pb-8 md:px-10 lg:grid-cols-[minmax(280px,4fr)_8fr] lg:gap-10">
       <section className="flex flex-col justify-center gap-8" aria-label="Circuits">
-        <h1 className="text-4xl font-bold italic leading-none md:text-5xl">Choose a circuit</h1>
+        <h1 className="display text-5xl md:text-7xl">Choose a circuit</h1>
         <ul className="flex flex-col gap-2" role="listbox" aria-label="Circuit" aria-activedescendant={`circuit-${id}`}>
           {TRACK_IDS.map((tid, i) => {
             const c = TRACKS[tid];
@@ -66,13 +65,13 @@ export function CircuitSelect({ initial }: { initial?: TrackId }) {
                   onClick={() => setIndex(i)}
                   onDoubleClick={() => router.push(`/race/${tid}`)}
                   className={`group flex w-full items-center gap-4 py-3 pl-4 pr-8 text-left transition-colors duration-[var(--dur-wipe)] ${
-                    active ? 'speed-cut bg-signal text-carbon' : 'bg-asphalt/60 text-signal hover:bg-graphite'
+                    active ? 'speed-cut bg-red text-paper' : 'bg-asphalt text-signal hover:bg-graphite/60'
                   }`}
                 >
                   <span className={`h-10 w-1.5 ${active ? 'bg-red' : 'bg-graphite group-hover:bg-red'}`} />
                   <span className="flex-1">
                     <span className="block text-2xl font-bold italic leading-tight">{c.name.replace('Autodromo Nazionale ', '')}</span>
-                    <span className={`block font-timing text-base ${active ? 'text-carbon/70' : 'text-smoke'}`}>
+                    <span className={`block font-timing text-base ${active ? 'text-paper/75' : 'text-smoke'}`}>
                       {c.country}, {c.timeOfDay === 'night' ? 'night race under floodlights' : 'daytime race'}
                     </span>
                   </span>
@@ -107,7 +106,7 @@ export function CircuitSelect({ initial }: { initial?: TrackId }) {
           </div>
           <Link
             href={`/race/${id}`}
-            className="speed-cut inline-flex h-14 shrink-0 items-center self-start bg-red pl-8 pr-12 font-timing text-xl font-semibold text-signal transition-[filter] duration-[var(--dur-wipe)] hover:brightness-110 xl:self-auto"
+            className="speed-cut inline-flex h-14 shrink-0 items-center self-start bg-red pl-8 pr-12 font-timing text-xl font-semibold text-paper transition-[filter] duration-[var(--dur-wipe)] hover:brightness-110 xl:self-auto"
           >
             Choose your team
           </Link>

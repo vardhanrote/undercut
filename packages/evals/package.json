@@ -1,0 +1,11 @@
+{
+  "name": "@undercut/evals",
+  "private": true,
+  "type": "module",
+  "description": "Agent eval suites: fixed race scenarios run against the live pit crew (uses model quota).",
+  "scripts": {
+    "eval": "node scripts/eval.mjs",
+    "test:unit": "vitest run",
+    "typecheck": "tsc --noEmit"
+  }
+}

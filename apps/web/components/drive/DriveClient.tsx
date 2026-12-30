@@ -7,7 +7,10 @@ import type { TrackId } from '@undercut/data';
 import { TRACKS } from '@undercut/data';
 import { TIMES_OF_DAY, defaultTimeOfDay, type Quality, type TimeOfDay } from '@undercut/trackside';
 import { detectQuality, loadSetting, saveSetting, type QualitySetting } from '@/lib/game/quality';
+import { parseLaps } from '@/lib/game/constants';
+import { RadioController } from '@/lib/game/radio';
 import { DriveSession } from '@/lib/game/session';
+import { RadioCard } from './RadioCard';
 import { Hud } from './Hud';
 import { QualityPicker } from './QualityPicker';
 import { SoundToggle } from './SoundToggle';
@@ -17,6 +20,7 @@ const DriveScene = dynamic(() => import('./DriveScene'), { ssr: false });
 
 export function DriveClient({ trackId }: { trackId: TrackId }) {
   const [session, setSession] = useState<DriveSession | null>(null);
+  const [radio, setRadio] = useState<RadioController | null>(null);
   const [setting, setSetting] = useState<QualitySetting | null>(null);
   const [detected, setDetected] = useState<Quality | null>(null);
   const [time, setTime] = useState<TimeOfDay>(() => defaultTimeOfDay(TRACKS[trackId]));
@@ -27,11 +31,17 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
   }, []);
 
   useEffect(() => {
-    const team = new URLSearchParams(window.location.search).get('team') ?? undefined;
-    const s = new DriveSession(trackId, team);
+    const params = new URLSearchParams(window.location.search);
+    const s = new DriveSession(trackId, params.get('team') ?? undefined, parseLaps(params.get('laps')));
     s.attach();
+    const r = new RadioController(s);
+    r.start();
     setSession(s);
-    return () => s.detach();
+    setRadio(r);
+    return () => {
+      r.stop();
+      s.detach();
+    };
   }, [trackId]);
 
   useEffect(() => {
@@ -57,11 +67,12 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
           {/* Remount the canvas on a preset change: antialiasing is fixed per WebGL context. */}
           <DriveScene key={quality} session={session} quality={quality} time={time} />
           <Hud session={session} />
-          <SoundToggle session={session} />
+          <SoundToggle session={session} radio={radio} />
+          {radio && <RadioCard radio={radio} teamColour={session.teams[0]!.livery.primary} />}
         </>
       )}
       {setting && <QualityPicker setting={setting} detected={detected} onChange={choose} time={time} onTimeChange={setTime} />}
-      <Link href="/race" className="absolute bottom-5 left-4 font-timing text-base text-smoke hover:text-signal md:left-6">
+      <Link href="/race" className="absolute bottom-5 left-4 bg-asphalt/80 px-3 py-1.5 font-timing text-base text-signal backdrop-blur hover:text-red md:left-6">
         Back to circuits
       </Link>
     </main>

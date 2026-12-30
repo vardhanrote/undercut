@@ -1,15 +1,25 @@
 /*
  * UNDERCUT design tokens. Every colour, font and motion timing in the app comes from here.
- * Palette: F1-style racing red / carbon / white, plus motorsport timing conventions.
+ * Palette: "pit wall in daylight". Light paddock surfaces, ink text, Racing Red as the one loud
+ * colour, red-and-white kerbs as dividers, plus motorsport timing conventions.
+ *
+ * Roles (names kept from v1 so every component follows the theme):
+ *   carbon   = page background        asphalt = panels        graphite = lines, inactive
+ *   smoke    = secondary text         signal  = main text (ink)
+ *   paper    = always white (text on red / dark)   tarmac = always dark (start lights, chips)
  */
 :root {
   /* Base */
-  --color-carbon: #0a0a0f;
-  --color-asphalt: #15151e;
-  --color-graphite: #2a2a35;
-  --color-smoke: #8a8a99;
-  --color-signal: #f4f4f6;
+  --color-carbon: #e6e6e6;
+  --color-asphalt: #ffffff;
+  --color-graphite: #c8c8c8;
+  --color-smoke: #5c5c5c;
+  --color-signal: #141414;
+  --color-paper: #ffffff;
+  --color-tarmac: #161616;
+  --color-tarmac-lift: #2e2e2e;
   --color-red: #e8002d;
+  --color-red-deep: #b80024;
   --color-red-glow: #ff2a4f;
 
   /* Timing: fastest overall / personal best / slower */
@@ -20,7 +30,7 @@
   /* Tyre compounds */
   --color-soft: #ff2d2d;
   --color-medium: #ffd12e;
-  --color-hard: #f4f4f6;
+  --color-hard: #f4f4f6; /* drawn with an ink ring on light panels */
   --color-inter: #39b54a;
   --color-wet: #1e90ff;
 

@@ -7,15 +7,17 @@ export default function Home() {
     <main className="carbon min-h-screen">
       <Hero />
 
+      <div className="kerb" aria-hidden />
+
       <section className="mx-auto grid max-w-[1440px] gap-10 px-6 py-20 md:px-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
         <div className="flex flex-col gap-6">
-          <h2 className="text-4xl font-bold italic leading-tight">Built from real telemetry</h2>
-          <p className="max-w-[40ch] text-xl font-light leading-snug text-signal">
+          <h2 className="display text-5xl md:text-6xl">Built from real telemetry</h2>
+          <p className="max-w-[40ch] text-xl leading-snug text-signal">
             Every circuit is rebuilt from the cars&apos; own position data, elevation included. Here is last year&apos;s
             pole lap at Monza, replayed at its real speed.
           </p>
           <p className="font-timing text-base text-smoke">
-            Build 0.4: races against seven AI drivers with tyre wear, energy and broadcast cameras. The AI pit wall comes next.
+            Build 0.5: seven AI rivals, tyre wear, energy, pit stops, and an AI pit crew on team radio.
           </p>
         </div>
         <div className="min-h-[560px]">
@@ -24,7 +26,7 @@ export default function Home() {
       </section>
 
       <section id="circuits" className="mx-auto max-w-[1440px] px-6 pb-24 pt-8 md:px-12">
-        <h2 className="mb-8 text-4xl font-bold italic">Circuits</h2>
+        <h2 className="display mb-8 text-5xl md:text-6xl">Circuits</h2>
         <CircuitPicker />
       </section>
 

@@ -23,14 +23,14 @@ export function CircuitPicker() {
               <path
                 d={geo.path}
                 fill="none"
-                stroke="var(--color-graphite)"
+                stroke="var(--color-signal)"
                 strokeWidth={10}
                 strokeLinejoin="round"
                 className="transition-[stroke] duration-[var(--dur-wipe)] group-hover:stroke-[var(--color-red)]"
               />
             </svg>
             <div>
-              <h3 className="text-3xl font-bold italic leading-tight">{t.name}</h3>
+              <h3 className="display text-4xl">{t.name}</h3>
               <p className="font-timing text-lg text-smoke">
                 {t.country}, {t.timeOfDay === 'night' ? 'night race under floodlights' : 'daytime'}
               </p>
@@ -45,7 +45,7 @@ export function CircuitPicker() {
             </div>
             <Link
               href={`/race/${id}`}
-              className="speed-cut inline-flex h-12 items-center bg-signal px-7 font-timing text-lg font-semibold text-carbon transition-colors duration-[var(--dur-wipe)] hover:bg-red hover:text-signal"
+              className="speed-cut inline-flex h-12 items-center bg-tarmac px-7 font-timing text-lg font-semibold text-paper transition-colors duration-[var(--dur-wipe)] hover:bg-red hover:text-paper"
             >
               Race at {SHORT[id] ?? t.name}
             </Link>

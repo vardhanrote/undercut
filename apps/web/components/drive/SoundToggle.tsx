@@ -3,15 +3,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { speedOf } from '@undercut/sim';
 import { RaceAudio, loadSoundOn, saveSoundOn } from '@/lib/game/audio';
+import type { RadioController } from '@/lib/game/radio';
 import type { DriveSession } from '@/lib/game/session';
 
 /**
  * Sound on/off (button or M). Off by default: browsers block audio until the visitor acts,
  * so even a saved "on" waits for the first key press or click before it starts.
  */
-export function SoundToggle({ session }: { session: DriveSession }) {
+export function SoundToggle({ session, radio }: { session: DriveSession; radio?: RadioController | null }) {
   const audio = useRef<RaceAudio | null>(null);
   const [on, setOn] = useState(false);
+
+  // The engineer's voice follows the sound toggle; subtitles always show.
+  useEffect(() => {
+    radio?.setAudio(audio.current, on);
+  }, [radio, on]);
 
   useEffect(() => {
     const a = new RaceAudio();
@@ -87,7 +93,7 @@ export function SoundToggle({ session }: { session: DriveSession }) {
       type="button"
       onClick={toggle}
       aria-pressed={on}
-      className="absolute bottom-5 right-4 flex items-center gap-2 bg-carbon/80 px-3 py-1.5 font-timing text-base text-signal backdrop-blur transition-colors duration-[var(--dur-wipe)] hover:bg-graphite focus-visible:outline focus-visible:outline-2 focus-visible:outline-red md:right-6"
+      className="absolute bottom-5 right-4 flex items-center gap-2 bg-asphalt/80 px-3 py-1.5 font-timing text-base text-signal backdrop-blur transition-colors duration-[var(--dur-wipe)] hover:bg-graphite focus-visible:outline focus-visible:outline-2 focus-visible:outline-red md:right-6"
     >
       <SpeakerIcon on={on} />
       {on ? 'Sound on' : 'Sound off'}

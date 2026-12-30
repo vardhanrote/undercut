@@ -1,0 +1,102 @@
+import type { Priority } from '@/lib/tactical/triggers';
+import type { TacticalView } from '@/lib/tactical/view';
+import type { EngineerExpect } from './scenario';
+
+export interface Line {
+  text: string;
+  priority: Priority;
+}
+
+export interface CheckFacts {
+  view: TacticalView;
+  /** Every number the engineer was given (facts, event, reports). */
+  inputNumbers: number[];
+  /** Codes the event itself is about (rival that pitted, car in contact). */
+  eventCodes?: string[];
+}
+
+const RANK: Record<Priority, number> = { info: 0, normal: 1, urgent: 2 };
+/** Three-letter capitals that are racing words, not driver codes. */
+const NOT_CODES = new Set(['DRS', 'ERS', 'MGU', 'KPH', 'MPH', 'SOS']);
+const MAX_WORDS = 18;
+
+const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
+/** Sentences, without splitting decimals like 2.1. */
+const sentences = (s: string) => s.split(/(?<!\d)\.(?!\d)|[;!?]/).map((x) => x.trim()).filter(Boolean);
+
+/** Direction a code is given in: the first "ahead"/"behind" right after it, else right before. */
+function directionOf(sentence: string, code: string): 'ahead' | 'behind' | null {
+  const i = sentence.indexOf(code);
+  if (i < 0) return null;
+  const find = (s: string) => {
+    const m = s.match(/\b(ahead|in front|behind)\b/i);
+    return m ? (m[1]!.toLowerCase() === 'behind' ? 'behind' : 'ahead') : null;
+  };
+  // After: up to four words, stopping at a comma (a comma straight after the code is the
+  // radio's "OKO, 3.4 behind" style and is skipped).
+  let after = sentence.slice(i + code.length).replace(/^\s*,/, '');
+  after = after.split(',')[0]!;
+  const a = find(words(after).slice(0, 4).join(' '));
+  if (a) return a;
+  // Before: up to two words, back to the previous comma.
+  const before = sentence.slice(0, i).split(',').pop() ?? '';
+  return find(words(before).slice(-2).join(' '));
+}
+
+function numberAllowed(n: number, input: number[]) {
+  return input.some((x) => Math.abs(n - x) <= 0.051 || n === Math.round(x) || Math.abs(n - Math.round(x * 10) / 10) < 1e-9);
+}
+
+/** Programmatic checks on one radio line. Returns the failed check names (empty = pass). */
+export function checkLine(line: Line | null, expect: EngineerExpect, facts: CheckFacts): { failures: string[] } {
+  const f: string[] = [];
+  if (!line) {
+    if (expect.say === 'must') f.push('silent');
+    return { failures: f };
+  }
+  if (expect.say === 'never') f.push('spoke');
+  const text = line.text;
+  const v = facts.view;
+
+  if (words(text).length > MAX_WORDS) f.push('too-long');
+
+  // Driver codes: must exist, must be named when required, must point the right way.
+  const known = new Map(v.field.map((c) => [c.code, c.gapToPlayerS]));
+  if (v.ahead) known.set(v.ahead.code, -Math.abs(v.ahead.gapS));
+  if (v.behind) known.set(v.behind.code, Math.abs(v.behind.gapS));
+  const codes = [...new Set(text.match(/\b[A-Z]{3}\b/g) ?? [])].filter((c) => !NOT_CODES.has(c));
+  for (const c of codes) if (!known.has(c) && c !== 'YOU') f.push(`unknown-code:${c}`);
+  for (const c of expect.mention ?? []) if (!codes.includes(c)) f.push(`missing:${c}`);
+  for (const s of sentences(text)) {
+    for (const c of codes) {
+      const gap = known.get(c);
+      const dir = directionOf(s, c);
+      if (gap === undefined || gap === null || !dir) continue;
+      if ((dir === 'ahead' && gap > 0) || (dir === 'behind' && gap < 0)) f.push(`direction:${c}`);
+    }
+  }
+  // "MOR, stay out": the driver addressed by a code the situation isn't about.
+  const lead = text.match(/^([A-Z]{3}),/);
+  const relevant = new Set([v.ahead?.code, v.behind?.code, ...(facts.eventCodes ?? [])].filter(Boolean));
+  if (lead && !NOT_CODES.has(lead[1]!) && !relevant.has(lead[1]!)) f.push(`addressed-as:${lead[1]}`);
+
+  // Numbers must come from the input (rounding allowed). Corner numbers are fine.
+  const stripped = text.replace(/\b(Turn|T)\s?\d+/gi, '');
+  for (const m of stripped.match(/\d+(?:\.\d+)?/g) ?? []) {
+    if (!numberAllowed(Number(m), facts.inputNumbers)) f.push(`number:${m}`);
+  }
+
+  const saysBox = /\bbox\b/i.test(text) && !/\b(don'?t|no|not)\s+box\b/i.test(text);
+  if (expect.box) {
+    const tyre = new RegExp(`\\b${expect.box}s?\\b`, 'i');
+    if (!saysBox || !tyre.test(text)) f.push(`box:${expect.box}`);
+  }
+  // "Box in two laps" / "box soon" is a plan, not a call to stop now.
+  const planned = /\bbox\b[^.]{0,20}\b(in\s+(\d+|one|two|three|four|five)|soon|next time|later)\b/i.test(text);
+  if (expect.noBox && saysBox && !planned) f.push('false-box');
+
+  if (expect.priority && line.priority !== expect.priority) f.push('priority');
+  else if (expect.minPriority && RANK[line.priority] < RANK[expect.minPriority]) f.push('priority');
+  if (expect.anyOf && !expect.anyOf.some((w) => text.toLowerCase().includes(w.toLowerCase()))) f.push(`anyOf:${expect.anyOf.join('|')}`);
+  return { failures: f };
+}

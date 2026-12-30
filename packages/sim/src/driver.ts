@@ -2,6 +2,7 @@ import { DEFAULT_CAR, GRAVITY, maxWheelAngle, speedOf, type CarParams, type Cont
 import { ENERGY, type EnergyMode } from './energy';
 import { SIM_DT, type Race, type SimCar } from './race';
 import type { Track } from './track';
+import { tyreGrip } from './tyres';
 
 /**
  * Maximum speed at every centreline point: cornering limit from curvature (including
@@ -54,15 +55,19 @@ export interface AutoDriverOptions {
  * following the speed profile. Used for tests, rivals and the headless runner.
  */
 export class AutoDriver {
-  private readonly profile: Float64Array;
+  private profile: Float64Array;
   private readonly lineOffset: number;
+  private readonly gripScale: number;
+  /** Tyre grip the current profile was built for: the driver adapts to compound and wear. */
+  private builtForGrip = 1;
 
   constructor(
     private readonly track: Track,
     private readonly params: CarParams = DEFAULT_CAR,
     opts: AutoDriverOptions = {},
   ) {
-    this.profile = buildSpeedProfile(track, params, opts.gripScale ?? 0.9);
+    this.gripScale = opts.gripScale ?? 0.9;
+    this.profile = buildSpeedProfile(track, params, this.gripScale);
     this.lineOffset = opts.lineOffset ?? 0;
   }
 
@@ -72,6 +77,11 @@ export class AutoDriver {
 
   /** Steer along a line `lineOffset` metres left of the centreline, never faster than `speedCap`. */
   control(car: SimCar, opts: { lineOffset?: number; speedCap?: number } = {}): Controls {
+    const grip = tyreGrip(car.tyres);
+    if (Math.abs(grip - this.builtForGrip) > 0.004) {
+      this.builtForGrip = grip;
+      this.profile = buildSpeedProfile(this.track, this.params, this.gripScale * grip);
+    }
     const st = car.state;
     const v = speedOf(st);
     const lookahead = Math.min(40, Math.max(8, 6 + 0.35 * v));
@@ -143,7 +153,7 @@ export class RivalDriver {
     let target = 0;
     let speedCap = Infinity;
     for (const other of race.cars) {
-      if (other === car) continue;
+      if (other === car || other.pit) continue; // cars in the pit lane are not in the way
       let ds = other.pos.s - car.pos.s;
       if (ds > L / 2) ds -= L;
       else if (ds <= -L / 2) ds += L;
@@ -169,7 +179,7 @@ export class RivalDriver {
     }
     // Leave a car's width to anyone alongside.
     for (const other of race.cars) {
-      if (other === car) continue;
+      if (other === car || other.pit) continue; // cars in the pit lane are not in the way
       let ds = other.pos.s - car.pos.s;
       if (ds > L / 2) ds -= L;
       else if (ds <= -L / 2) ds += L;
