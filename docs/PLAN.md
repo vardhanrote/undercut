@@ -184,6 +184,13 @@ flowchart LR
 - **Budget:** at most 12 experiments. The headless sim simulates 5 laps in about 1 to 2 seconds inside a Vercel function.
 - The critic needs an improvement **bigger than lap-to-lap noise** (measured across seeds) before keeping a change. Rigour like this impresses reviewers.
 
+**As built in Week 8** (`/garage`, `lib/agents/setupEngineer`, `lib/garage`, `packages/sim/src/setup.ts`):
+- **A setup that matters:** wings (downforce vs drag), anti-roll bars (balance), ride height (downforce vs bottoming), brake bias and tyre pressure (grip vs overheating and wear) map onto the car's grip per axle, drag and wear. The test driver is **balance-aware** (it slows for whichever axle gives up first), so understeer really costs time. Base setup = the race car, bit for bit.
+- **Graph:** baseline → hypothesis → experiment → (loop) → writeReport, LangGraph `StateGraph`, streamed to the page over SSE. Each experiment: 5 laps × 3 seeds, metrics from lap 2, lap times corrected to stint-average tyre wear. The hypothesis is the model's (Gemini, rules if it fails or the budget is spent; guard rails reject out-of-range, no-op or repeated changes); rules alone also tune well (momentum after a keep, half-step back after a revert).
+- **Critic:** Welch t-test; keep only a gain ≥ 0.02 s and ≥ 2 standard errors, with no extra track excursions. Stops at 12 experiments or 4 reverts in a row after 6.
+- **Changed from the plan:** no Postgres checkpointer (no new service): the session streams live and finished experiments are cached in Upstash Redis by setup (seeds are derived from the setup, so the same setup gives the same answer). A full session uses about 30 s of CPU, so it has its own limit: 3 per visitor per 30 min, 15 per day.
+- The car on the turntable animates the wing angles and ride height as the agent changes them; the chart shows every experiment (kept, reverted, ±2 SE). "Race with this setup" carries the setup into the next race on that track.
+
 **As built in Week 7: Driving Coach, driver profile, talk to the crew.**
 - The game records the player's own telemetry (speed, throttle, brake) at every 2 m of the lap (`lib/coach/recorder.ts`). The **reference lap** is the car's limit speed at every point (`buildSpeedProfile`), so it exists for every track and car without recording anyone. Braking zones come from the track's corners plus that profile: a chicane is one zone, flat-out kinks are skipped (Monza: 7 zones, Bahrain: 9).
 - `corner_delta` per zone: time lost, brake point against the reference (metres early or late), apex and exit speed. The rule-based coach turns the worst corner into one tip: brake later (asks for about 60% of the gap, never all of it), brake earlier (running deep), carry speed, or power on earlier. The model words the tip and may link it to a known habit; the corner, the fix and the amount stay the rules' (the eval caught a model choosing the wrong fix 2 times in 18).
@@ -192,7 +199,11 @@ flowchart LR
 
 ### 2.5 Debrief agents (after the race)
 
-**As built in Week 7:** "Watch the debrief" on the results screen. The **AI Director** (rule-based, `lib/replay/director.ts`) scores the 10 Hz race recording (about 4 MB for 15 laps): overtakes (the player's count double), contact, the winner's finish, and close battles, weighted by gap, place and whether the player is in them. It picks up to 6 non-overlapping 10 s highlights and cuts each one between broadcast cameras (a long-lens trackside camera planted ahead of the car, chase, helicopter, onboard), replayed in the 3D scene. Beside it: the **debrief coach**'s report (Gemini, 8 s, rule-based fallback; guard rails drop any report that names a corner that isn't there), a map with each braking zone coloured by time lost per clean lap, every lap time, and what the crew remembers. Still to build: the What-If re-runs and the Steward.
+**As built in Week 7:** "Watch the debrief" on the results screen. The **AI Director** (rule-based, `lib/replay/director.ts`) scores the 10 Hz race recording (about 4 MB for 15 laps): overtakes (the player's count double), contact, the winner's finish, and close battles, weighted by gap, place and whether the player is in them. It picks up to 6 non-overlapping 10 s highlights and cuts each one between broadcast cameras (a long-lens trackside camera planted ahead of the car, chase, helicopter, onboard), replayed in the 3D scene. Beside it: the **debrief coach**'s report (Gemini, 8 s, rule-based fallback; guard rails drop any report that names a corner that isn't there), a map with each braking zone coloured by time lost per clean lap, every lap time, and what the crew remembers. Still to build: the Steward.
+
+**As built in Week 8: What-If.** The game packs the whole race world (cars, AI drivers, rival pit walls, RNG) at the start of each of the player's laps (a few hundred kB each; unpacked bit for bit, tested over 3000 steps). In the debrief the player picks a lap and a call (softs, mediums, hards, no stop); a Web Worker races that snapshot to the flag twice with a bot matched to the player's best lap: once following the player's real stops and once with the alternative, so only the decision differs ("No stop from lap 1: P3, your plan with the same bot: P8").
+
+**As built in Week 8: pit-wall view** (P during the race): live speed trace against the best clean lap and the reference with throttle/brake strips, every car's tyre stints, the strategist's options, rival pit predictions with confidence, and the crew's thought feed.
 
 - **Lap Coach:** splits your lap into corners (using track metadata), compares it with the AI reference lap, then writes a coaching report and an **annotated 2D replay** (your line vs the ideal line, braking markers).
 - **What-If Engine:** the strategist re-runs the race from any lap with a different decision (deterministic replay plus the alternative), e.g. "Pitting on lap 4 would have finished P3, not P5."
@@ -398,7 +409,7 @@ FastF1 gives the line cars actually drove, not the track edges, so **track width
 | **Sensor vs oracle agreement** | The same scenarios in both modes | Report % agreement |
 | **Vision** | mAP@50 on synthetic and real test sets; fps on the i3 laptop | ≥ 10 fps perception, steady 60 fps render on "low" |
 | **Latency** | Event → speech, 95th percentile | < 2.5 s |
-| **Garage** | Lap-time gain vs the base setup, across seeds | Report mean ± standard deviation |
+| **Garage** (Week 8) | 6 complaints on 2 tracks, rules only; the final setup re-run against the base on 6 held-out seeds the tuning never saw. `pnpm --filter @undercut/evals run garage` | 1.06 ± 0.50 s a lap faster (worst session 0.49 s; claimed and held-out gains agree within 0.04 s), 31 Dec 2026 |
 
 ---
 
@@ -445,7 +456,7 @@ The higher visual bar adds about 2 weeks.
 | 8 | Garage Setup Engineer (animated car), What-If Engine, pit-wall view | Watch the agent tune the car by itself |
 | 9 | Steward with RAG, Broadcast Lab, eval suite in CI, Engineering page | Rule on an incident; detect cars in a real clip |
 | 10 | Performance pass on your laptop, polish, **cinematic video rendered at Ultra**, README, blog post | Launch |
-| | **Progress:** weeks 1 to 6 are live (Week 6: models trained on Kaggle, two sensor cameras sharing one inference, worker, tracker, camera gaps, track-seg excursions, the vision panel (V) and the cameras/true-data switch; real-time fps on the owner's laptop is still to measure). Week 7 is on `week-7/crew`: Rival Analyst, Driving Coach, driver profile, talk-to-the-crew menu, debrief with AI Director replays and the debrief coach. Push-to-talk speech goes through Groq Whisper. | |
+| | **Progress:** weeks 1 to 6 are live (Week 6: models trained on Kaggle, two sensor cameras sharing one inference, worker, tracker, camera gaps, track-seg excursions, the vision panel (V) and the cameras/true-data switch; real-time fps on the owner's laptop is still to measure). Week 7 is live (Rival Analyst, Driving Coach, driver profile, talk to the crew with Groq Whisper, debrief with AI Director replays). Week 8 is on `week-8/garage`: the garage with the autonomous Setup Engineer, What-If re-runs in the debrief, the pit-wall view. | |
 | Stretch | Race Replay Lab on OpenF1: the Shadow Pit Wall predicts real teams' pit stops from past races | |
 
 ---

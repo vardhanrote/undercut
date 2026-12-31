@@ -74,7 +74,22 @@ interface LodParts {
   steer: THREE.Object3D[];
   wheels: THREE.Object3D[];
   drs: THREE.Object3D | null;
+  /** Added at load: a hinge for the front wing, and the bodywork that moves with ride height. */
+  frontWing: THREE.Object3D | null;
+  body: { o: THREE.Object3D; y: number }[];
 }
+
+/** Garage pose in setup clicks (1..11, 6 is the base setup). */
+export interface SetupPose {
+  frontWing: number;
+  rearWing: number;
+  rideHeight: number;
+}
+
+/** Front wing hinge: near the main plane's leading edge (three: +X forward, +Y up). */
+const FRONT_WING_HINGE = new THREE.Vector3(2.62, 0.14, 0);
+/** Per click: front wing pitch (rad), rear flap angle (rad), ride height (m). Exaggerated so the turntable shows it. */
+const POSE_PER_CLICK = { front: 0.022, rear: 0.045, ride: 0.008 };
 
 /** Strip the exporter's numeric suffixes (`wheel_fl_lod0.001` -> `wheel_fl`). */
 const baseName = (name: string) => name.replace(/_lod\d.*$/, '').replace(/\.\d+$/, '');
@@ -105,6 +120,8 @@ export class CarInstance {
   private spin = 0;
   private drs = 0;
   private heat = 0;
+  private pose = { front: 0, rear: 0, ride: 0 };
+  private poseTarget = { front: 0, rear: 0, ride: 0 };
 
   constructor(model: CarModel, opts: CarOptions) {
     this.group = new THREE.LOD();
@@ -114,12 +131,14 @@ export class CarInstance {
     levels.forEach((lod, i) => {
       const root = model.lods[lod]!.clone(true);
       root.position.set(0, 0, 0);
-      const parts: LodParts = { steer: [], wheels: [], drs: null };
+      const parts: LodParts = { steer: [], wheels: [], drs: null, frontWing: null, body: [] };
+      let wing: THREE.Object3D | null = null;
       root.traverse((o) => {
         const name = baseName(o.name);
         if (name.startsWith('steer_')) parts.steer.push(o);
         else if (name.startsWith('wheel_')) parts.wheels.push(o);
         else if (name === 'drs_pivot') parts.drs = o;
+        else if (name === 'front_wing') wing = o;
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         const swap = (mat: THREE.Material) => {
@@ -141,6 +160,21 @@ export class CarInstance {
         mesh.castShadow = false;
         mesh.receiveShadow = false;
       });
+      const frontWing = wing as THREE.Object3D | null;
+      if (frontWing?.parent) {
+        const hinge = new THREE.Group();
+        hinge.position.copy(FRONT_WING_HINGE);
+        frontWing.parent.add(hinge);
+        frontWing.position.sub(FRONT_WING_HINGE);
+        hinge.add(frontWing);
+        parts.frontWing = hinge;
+      }
+      // Bodywork: every direct child of the car except the wheels and their steering pivots.
+      const holder = root.children.length === 1 && !baseName(root.children[0]!.name).startsWith('wheel_') ? root.children[0]! : root;
+      for (const c of holder.children) {
+        const n = baseName(c.name);
+        if (!n.startsWith('steer_') && !n.startsWith('wheel_')) parts.body.push({ o: c, y: c.position.y });
+      }
       this.parts.push(parts);
       this.group.addLevel(root, distances[i]);
     });
@@ -158,6 +192,15 @@ export class CarInstance {
     this.paint.get('tyre_stripe')?.color.set(COMPOUND_COLOURS[c]);
   }
 
+  /** Garage: show a setup on the car (wing angles, ride height); eases there in update(). */
+  setSetup(s: SetupPose) {
+    this.poseTarget = {
+      front: (s.frontWing - 6) * POSE_PER_CLICK.front,
+      rear: (s.rearWing - 6) * POSE_PER_CLICK.rear,
+      ride: (s.rideHeight - 6) * POSE_PER_CLICK.ride,
+    };
+  }
+
   /** Animate from the car's state; dt in seconds. */
   update(dt: number, f: CarFrame) {
     this.spin = (this.spin + (f.speed / WHEEL_RADIUS) * dt) % (Math.PI * 2);
@@ -171,8 +214,15 @@ export class CarInstance {
       for (const s of p.steer) s.rotation.y = f.wheelAngle;
       // Wheels spin about the axle (three's Z after the export); forward roll is negative Z.
       for (const w of p.wheels) w.rotation.z = -this.spin;
-      if (p.drs) p.drs.rotation.z = this.drs * 0.45;
+      // More rear wing = steeper flap (DRS open flattens it).
+      if (p.drs) p.drs.rotation.z = this.drs * 0.45 - this.pose.rear;
+      if (p.frontWing) p.frontWing.rotation.z = -this.pose.front;
+      for (const b of p.body) b.o.position.y = b.y + this.pose.ride;
     }
+    const k = Math.min(1, dt * 4);
+    this.pose.front += (this.poseTarget.front - this.pose.front) * k;
+    this.pose.rear += (this.poseTarget.rear - this.pose.rear) * k;
+    this.pose.ride += (this.poseTarget.ride - this.pose.ride) * k;
   }
 
   dispose() {

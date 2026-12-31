@@ -1,18 +1,22 @@
+import { RaceWorld } from './world';
+import { packWorld, type WorldSnapshot } from '@/lib/whatif/pack';
+import { loadRaceSetup } from '@/lib/garage/saved';
 import { PLAYER_TEAM_ID, TRACKS, buildField, type Team, type TrackId } from '@undercut/data';
 import {
   COMPOUNDS,
   COMPOUND_IDS,
   ENERGY,
   LAP_GRIP_EXPONENT,
-  NO_INPUT,
   tyreGrip,
   Race,
   RivalDriver,
   SIM_DT,
   Track,
+  applySetup,
   buildSpeedProfile,
   speedOf,
   type CarState,
+  type Setup,
   type Compound,
   type Controls,
   type EnergyMode,
@@ -200,13 +204,17 @@ export class DriveSession {
   boxRequest: Compound | null = null;
   /** The engineer's latest box call: B offers this tyre first. */
   private suggestedBox: Compound | null = null;
-  private readonly rivals: (RivalDriver | null)[];
-  private readonly pitWall: RivalPitWall;
+  /** The race, the AI drivers and their pit walls, stepped together (shared with the What-If Engine). */
+  readonly world: RaceWorld;
+  /** The world at the start of each of the player's laps, for What-If re-runs. */
+  readonly snapshots = new Map<number, WorldSnapshot>();
+  /** Every car's stints (index = car id): the tyre and the lap it started on. */
+  readonly stints: { compound: Compound; fromLap: number }[][];
+  /** The player's pit stops: in on which lap, for which tyre. */
+  readonly playerStops: { lap: number; compound: Compound }[] = [];
   /** Things that happened since the tactical layer last looked. */
   private incidents: Incident[] = [];
   private lastBattle: ReturnType<BattleTracker['update']> | null = null;
-  /** Lap number each car was last seen on, to re-plan rival strategy once per lap. */
-  private lapSeen: number[] = [];
   private lightsClock = 0;
   private lightsOutAt = 0;
   /** Sim time at lights out. */
@@ -237,6 +245,8 @@ export class DriveSession {
   /** Set while the debrief plays a replay: the scene shows the recording, the sim is paused. */
   replay: ReplayPlayer | null = null;
   private moved = new Map<number, { dir: 'up' | 'down'; until: number }>();
+  /** The garage setup the player races with at this circuit, if any. */
+  readonly garageSetup: Setup | null;
 
   constructor(
     readonly trackId: TrackId,
@@ -254,8 +264,15 @@ export class DriveSession {
       compounds: START_COMPOUNDS,
       wearScale: WEAR_SCALE,
     });
-    this.pitWall = new RivalPitWall(this.race, laps, this.track.data.reference.lapTimeS * AI_PACE_RATIO);
-    this.rivals = this.race.cars.map((c) => (c.id === 0 ? null : new RivalDriver(this.track, c.params, { pace: this.teams[c.id]!.pace })));
+    this.stints = this.race.cars.map((c) => [{ compound: c.tyres.compound, fromLap: 1 }]);
+    // A setup from the garage changes only the player's car; the rivals race the base setup.
+    this.garageSetup = loadRaceSetup(trackId);
+    if (this.garageSetup) this.race.cars[0]!.params = applySetup(this.garageSetup);
+    this.world = new RaceWorld(
+      this.race,
+      this.race.cars.map((c) => (c.id === 0 ? null : new RivalDriver(this.track, c.params, { pace: this.teams[c.id]!.pace }))),
+      new RivalPitWall(this.race, laps, this.track.data.reference.lapTimeS * AI_PACE_RATIO),
+    );
     this.minis = new MiniSectors(this.track.length);
     this.battles = new BattleTracker(this.track.data.reference.lapTimeS);
     this.referenceSpeed = buildSpeedProfile(this.track, this.race.cars[0]!.params);
@@ -376,11 +393,8 @@ export class DriveSession {
   }
 
   private resetToTrack() {
+    this.world.resetPlayer();
     const st = this.car.state;
-    const p = this.track.pointAt(this.car.pos.s, 0);
-    Object.assign(st, { x: p.x, y: p.y, z: p.z, heading: p.heading, vx: 0, vy: 0, yawRate: 0, steer: 0 });
-    this.car.pos = this.track.project(p.x, p.y, this.car.pos.index);
-    this.car.timing.currentLapValid = false;
     this.prev[0] = { x: st.x, y: st.y, z: st.z, heading: st.heading };
     this.cameraCut = true;
     this.pushToast('info', 'Car reset to the track. This lap will not count.');
@@ -405,35 +419,23 @@ export class DriveSession {
     }
     this.acc += frame;
     const go = this.phase === 'racing' || this.phase === 'finished';
-    const held: Controls = { ...NO_INPUT, brake: 1 };
     while (this.acc >= SIM_DT) {
       for (const c of this.race.cars) {
         const s = c.state;
         this.prev[c.id] = { x: s.x, y: s.y, z: s.z, heading: s.heading };
       }
       const sampled = this.controlOverride ? this.controlOverride() : this.input.sample(SIM_DT);
-      const inputs = this.race.cars.map((c) => {
-        if (!go) return held;
-        const rival = this.rivals[c.id];
-        if (rival) {
-          const box = this.pitWall.box(c.id);
-          const ctl = rival.control(c, this.race);
-          return box ? { ...ctl, box } : ctl;
-        }
-        return this.boxRequest ? { ...sampled, box: this.boxRequest } : sampled;
-      });
-      this.race.step(inputs);
-      for (const e of this.race.events) this.onEvent(e);
+      const lapBefore = this.car.timing.lap;
+      const events = this.world.step(go, this.boxRequest ? { ...sampled, box: this.boxRequest } : sampled);
+      for (const e of events) this.onEvent(e);
       if (go) {
         const trace = this.lapRecorder.sample(this.car, this.race.time);
         if (trace) this.onPlayerLap(trace);
         this.recorder.sample(this.race, this.race.time - this.startTime);
       }
-      for (const c of this.race.cars) {
-        if (c.timing.lap !== this.lapSeen[c.id]) {
-          this.lapSeen[c.id] = c.timing.lap;
-          if (c.id !== 0 && c.timing.lap > 0) this.pitWall.onLap(c);
-        }
+      // What-If: keep the world as it was when the player started each lap.
+      if (this.car.timing.lap !== lapBefore && this.car.timing.lap >= 1 && !this.car.finished) {
+        this.snapshots.set(this.car.timing.lap, packWorld(this.world, this.trackId));
       }
       this.minis.update(
         this.race.cars.map((c) => ({ id: c.id, s: c.pos.s, lap: c.timing.lap, finished: c.finished })),
@@ -482,13 +484,14 @@ export class DriveSession {
 
   private onEvent(e: SimEvent) {
     if (e.type === 'pitIn') {
+      this.stints[e.car]?.push({ compound: e.compound, fromLap: e.lap + 1 });
       if (e.car === 0) {
+        this.playerStops.push({ lap: e.lap, compound: e.compound });
         this.boxRequest = null;
         this.suggestedBox = null;
         this.incidents.push({ type: 'pitIn', compound: e.compound });
         this.pushToast('info', `In the pits for ${e.compound}s`);
       } else {
-        this.pitWall.onPitIn(e.car);
         this.incidents.push({ type: 'rivalPitted', code: this.code(e.car), compound: e.compound });
         if (Math.abs(this.race.cars[e.car]!.position - this.car.position) <= 2) this.pushToast('info', `${this.code(e.car)} pits for ${e.compound}s`);
       }

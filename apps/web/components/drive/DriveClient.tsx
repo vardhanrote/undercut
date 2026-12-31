@@ -13,6 +13,7 @@ import { DriveSession } from '@/lib/game/session';
 import { RadioCard } from './RadioCard';
 import { Debrief } from './Debrief';
 import { Hud } from './Hud';
+import { PitWall } from './PitWall';
 import { QualityPicker } from './QualityPicker';
 import { SoundToggle } from './SoundToggle';
 import { TalkMenu } from './TalkMenu';
@@ -27,6 +28,7 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
   const [setting, setSetting] = useState<QualitySetting | null>(null);
   const [detected, setDetected] = useState<Quality | null>(null);
   const [debrief, setDebrief] = useState(false);
+  const [pitWall, setPitWall] = useState(false);
   const [time, setTime] = useState<TimeOfDay>(() => defaultTimeOfDay(TRACKS[trackId]));
 
   useEffect(() => {
@@ -47,6 +49,16 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
       s.detach();
     };
   }, [trackId]);
+
+  // P opens the pit-wall view (Escape closes it).
+  useEffect(() => {
+    if (!session) return;
+    const off = session.onUiKey((code) => {
+      if (code === 'KeyP') setPitWall((v) => !v);
+      if (code === 'Escape') setPitWall(false);
+    });
+    return off;
+  }, [session]);
 
   useEffect(() => {
     setSetting(loadSetting());
@@ -72,6 +84,7 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
           <DriveScene key={quality} session={session} quality={quality} time={time} />
           {!debrief && <Hud session={session} onDebrief={() => setDebrief(true)} />}
           {debrief && <Debrief session={session} onClose={() => setDebrief(false)} />}
+          {pitWall && !debrief && <PitWall session={session} radio={radio} onClose={() => setPitWall(false)} />}
           <SoundToggle session={session} radio={radio} />
           {!debrief && <TalkMenu session={session} />}
           {radio && !debrief && <RadioCard radio={radio} teamColour={session.teams[0]!.livery.primary} />}
