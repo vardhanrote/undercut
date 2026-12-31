@@ -12,8 +12,9 @@ import { createGateway, modelName } from '@/lib/agents/models';
 import type { CrewStateType } from '@/lib/agents/state';
 import { computeFeatures } from '@/lib/tactical/features';
 import { rivalAnalystNode } from '@/lib/agents/rivalAnalyst/node';
-import { checkLine, checkRival, type Line } from './checks';
-import type { EngineerScenario, RivalScenario } from './scenario';
+import { drivingCoachNode } from '@/lib/agents/drivingCoach/node';
+import { checkCoach, checkLine, checkRival, type Line } from './checks';
+import type { CoachScenario, EngineerScenario, RivalScenario } from './scenario';
 
 declare global {
   interface ImportMeta {
@@ -22,9 +23,10 @@ declare global {
   }
 }
 
-const SUITES: Record<string, Record<string, { default: EngineerScenario | RivalScenario }>> = {
+const SUITES: Record<string, Record<string, { default: EngineerScenario | RivalScenario | CoachScenario }>> = {
   engineer: import.meta.glob('../scenarios/engineer/*.ts', { eager: true }),
   rival: import.meta.glob('../scenarios/rival/*.ts', { eager: true }),
+  coach: import.meta.glob('../scenarios/coach/*.ts', { eager: true }),
 };
 
 const suite = process.env.EVAL_SUITE ?? 'engineer';
@@ -57,6 +59,28 @@ it(`${suite} eval`, async () => {
 
   for (const s of scenarios) {
     const out: RunResult[] = [];
+    if (suite === 'coach') {
+      const cs = s as CoachScenario;
+      const node = drivingCoachNode(gw);
+      for (let r = 0; r < runs; r++) {
+        const t0 = Date.now();
+        const state: CrewStateType = {
+          event: { type: 'lap', priority: 'info', key: `${cs.id}-${r}`, at: cs.view.raceTimeS, detail: { lap: cs.view.lap } },
+          view: cs.view,
+          features: computeFeatures(cs.view),
+          consult: [],
+          reports: {},
+          thoughts: [],
+          radio: null,
+        };
+        const res = await node(state, {});
+        const rep = res.reports!.drivingCoach!;
+        out.push({ text: rep.tip ? rep.tip.text : null, priority: rep.tip ? `${rep.tip.corner} ${rep.tip.fix} ${rep.tip.amount}` : 'no tip', source: res.thoughts?.[0]?.source ?? 'rules', failures: checkCoach(rep, cs.expect), ms: Date.now() - t0 });
+        await pause(400);
+      }
+      results.push({ id: s.id, why: s.why, runs: out });
+      continue;
+    }
     if (suite === 'rival') {
       const rs = s as RivalScenario;
       const node = rivalAnalystNode(gw);

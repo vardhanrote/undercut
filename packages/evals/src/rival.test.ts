@@ -20,3 +20,17 @@ describe('rival scenarios are right by the strategy model', () => {
     });
   }
 });
+
+import { drivingCoachFallback, drivingCoachInput } from '@/lib/agents/drivingCoach/tools';
+import { checkCoach } from './checks';
+import type { CoachScenario } from './scenario';
+
+const coachFiles = import.meta.glob<{ default: CoachScenario }>('../scenarios/coach/*.ts', { eager: true });
+
+describe('coach scenarios are right by the rule-based coach', () => {
+  for (const { default: s } of Object.values(coachFiles)) {
+    it(s.id, () => {
+      expect(checkCoach(drivingCoachFallback(drivingCoachInput(s.view)), s.expect)).toEqual([]);
+    });
+  }
+});

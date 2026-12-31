@@ -8,6 +8,7 @@ const AGENT = {
   strategist: { name: 'Strategist', colour: 'var(--color-purple)' },
   tyreEnergy: { name: 'Tyres & energy', colour: 'var(--color-wet)' },
   rivalAnalyst: { name: 'Rival analyst', colour: 'var(--color-harvest)' },
+  drivingCoach: { name: 'Driving coach', colour: 'var(--color-green)' },
 } as const;
 
 const TYRE = { soft: 'softs', medium: 'mediums', hard: 'hards' } as const;

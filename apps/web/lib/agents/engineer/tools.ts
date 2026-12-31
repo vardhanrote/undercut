@@ -2,6 +2,7 @@ import { basicLine, type RadioLine } from '@/lib/tactical/basicEngineer';
 import type { Features } from '@/lib/tactical/features';
 import type { TacticalEvent } from '@/lib/tactical/triggers';
 import type { TacticalView } from '@/lib/tactical/view';
+import { coachingDue } from '@/lib/coach/corners';
 import type { Reports, Specialist } from '../state';
 
 const NAME = { soft: 'softs', medium: 'mediums', hard: 'hards' } as const;
@@ -35,12 +36,23 @@ export function route(e: TacticalEvent, v: TacticalView, f: Features): Specialis
     }
     case 'lap':
       out.add('tyreEnergy');
+      if (coachingDue(v)) out.add('drivingCoach'); // one tip per clean lap
       if (strategyLive && (f.pitWindowOpen || f.cliffSoon)) out.add('strategist');
       break;
     case 'gapAhead':
     case 'gapBehind':
       out.add('tyreEnergy');
       if (strategyLive) out.add('rivalAnalyst'); // a close car about to box changes the fight
+      break;
+    case 'driverQuery':
+      // The driver asked: consult whoever knows the answer.
+      if (e.detail.q === 'tyres') out.add('tyreEnergy');
+      if (e.detail.q === 'box' && strategyLive) {
+        out.add('strategist');
+        out.add('tyreEnergy');
+      }
+      if (e.detail.q === 'gap' && strategyLive) out.add('rivalAnalyst');
+      if (e.detail.q === 'pace' && v.coaching?.valid) out.add('drivingCoach');
       break;
     case 'energyCritical':
     case 'pitOut':
@@ -56,6 +68,15 @@ export function route(e: TacticalEvent, v: TacticalView, f: Features): Specialis
 /** The engineer's own rule-based line, informed by whatever the specialists said. */
 export function engineerFallback(e: TacticalEvent, v: TacticalView, f: Features, reports: Reports): RadioLine | null {
   const s = reports.strategist;
+  if (e.type === 'driverQuery') {
+    if (e.detail.q === 'box' && s && !f.lastLap) {
+      if (s.call === 'box_this_lap' && s.compound) return { text: `Yes. Box this lap for ${NAME[s.compound]}.`, priority: 'urgent' };
+      if (s.call === 'box_soon' && s.compound && s.boxInLaps) return { text: `Not yet. Box in ${s.boxInLaps} for ${NAME[s.compound]}.`, priority: 'normal' };
+      if (s.call === 'stay_out') return { text: 'Negative, stay out. Tyres have more in them.', priority: 'normal' };
+    }
+    if (e.detail.q === 'pace' && reports.drivingCoach?.tip) return { text: reports.drivingCoach.tip.text, priority: 'normal' };
+    return basicLine(e, v, f);
+  }
   if (s && s.call === 'box_this_lap' && s.compound) return { text: `Box, box. Box this lap for ${NAME[s.compound]}.`, priority: 'urgent' };
   if (s && s.call === 'box_soon' && s.compound && s.boxInLaps && (e.type === 'pitWindow' || e.type === 'cliffSoon')) {
     return { text: `Plan is box in ${s.boxInLaps} for ${NAME[s.compound]}. Tyres holding till then.`, priority: 'normal' };
@@ -75,6 +96,8 @@ export function engineerFallback(e: TacticalEvent, v: TacticalView, f: Features,
       ? { text: `${r.watch.code} likely boxes ${when}. Watch the undercut.`, priority: 'normal' }
       : { text: `${r.watch.code} ahead likely boxes ${when}. Push for the overcut.`, priority: 'normal' };
   }
+  const c = reports.drivingCoach;
+  if (c?.tip && e.type === 'lap' && !f.lastLap) return { text: c.tip.text, priority: 'info' };
   const t = reports.tyreEnergy;
   if (t && e.type === 'energyCritical') return { text: `Battery ${Math.round(v.energy.store * 100)}%. ${t.energyMode === 'harvest' ? 'Harvest' : 'Balanced'} mode please.`, priority: 'normal' };
   return basicLine(e, v, f);

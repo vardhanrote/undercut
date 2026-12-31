@@ -98,3 +98,33 @@ export interface RivalScenario {
 }
 
 export const defineRivalScenario = (s: RivalScenario) => s;
+
+/** Driving Coach scenarios: the tip (corner, fix, amount) is checked in code. */
+export interface CoachExpect {
+  /** null: a clean lap, no tip. */
+  tip: { corner: string; fix: 'brake_later' | 'brake_earlier' | 'carry_speed' | 'early_power'; amount?: [number, number] } | null;
+}
+
+export interface CoachScenario {
+  id: string;
+  why: string;
+  view: TacticalView;
+  expect: CoachExpect;
+}
+
+export const defineCoachScenario = (s: CoachScenario) => s;
+
+type Corner = NonNullable<TacticalView['coaching']>['corners'][number];
+/** A Monza lap's corners, all within a tenth of the reference unless overridden. */
+export function monzaLap(over: Record<string, Partial<Corner>> = {}): Corner[] {
+  const base: Corner[] = [
+    { corner: 'Turn 1', kind: 'slow', lossS: 0.06, brakeEarlyM: 3, minSpeedDeltaKph: -1, exitSpeedDeltaKph: -1 },
+    { corner: 'Turn 4', kind: 'slow', lossS: 0.05, brakeEarlyM: 2, minSpeedDeltaKph: -1, exitSpeedDeltaKph: 0 },
+    { corner: 'Turn 6', kind: 'medium', lossS: 0.03, brakeEarlyM: 1, minSpeedDeltaKph: -2, exitSpeedDeltaKph: -1 },
+    { corner: 'Turn 7', kind: 'medium', lossS: 0.04, brakeEarlyM: 0, minSpeedDeltaKph: -2, exitSpeedDeltaKph: -1 },
+    { corner: 'Turn 8', kind: 'medium', lossS: 0.07, brakeEarlyM: 4, minSpeedDeltaKph: -2, exitSpeedDeltaKph: -2 },
+    { corner: 'Turn 10', kind: 'medium', lossS: 0.02, brakeEarlyM: null, minSpeedDeltaKph: -1, exitSpeedDeltaKph: 0 },
+    { corner: 'Turn 11', kind: 'medium', lossS: 0.05, brakeEarlyM: 2, minSpeedDeltaKph: -1, exitSpeedDeltaKph: -1 },
+  ];
+  return base.map((c) => ({ ...c, ...(over[c.corner] ?? {}) }));
+}

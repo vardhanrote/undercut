@@ -122,3 +122,18 @@ export function checkRival(
   for (const code of expect.absent ?? []) if (out.predictions.some((x) => x.code === code)) f.push(`${code} should not be predicted`);
   return f;
 }
+
+/** Driving Coach output checks (programmatic). */
+export function checkCoach(out: { tip: { corner: string; fix: string; amount: number; text: string } | null }, expect: import('./scenario').CoachExpect): string[] {
+  const f: string[] = [];
+  const t = out.tip;
+  const e = expect.tip;
+  if (e === null) return t ? [`tip on a clean lap: ${t.corner} ${t.fix}`] : [];
+  if (!t) return [`no tip, expected ${e.corner} ${e.fix}`];
+  if (t.corner !== e.corner) f.push(`corner ${t.corner}, expected ${e.corner}`);
+  if (t.fix !== e.fix) f.push(`fix ${t.fix}, expected ${e.fix}`);
+  if (e.amount && (t.amount < e.amount[0] || t.amount > e.amount[1])) f.push(`amount ${t.amount} outside ${e.amount[0]}-${e.amount[1]}`);
+  if (!t.text.includes(t.corner)) f.push('line does not name the corner');
+  if (t.text.trim().split(/\s+/).length > 15) f.push('line over 15 words');
+  return f;
+}
