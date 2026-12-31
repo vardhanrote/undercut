@@ -88,4 +88,7 @@ it('rival pit prediction accuracy', () => {
   mkdirSync('results', { recursive: true });
   writeFileSync(`results/rival-accuracy-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, JSON.stringify({ summary, samples }, null, 2));
   expect(samples.length).toBeGreaterThan(0);
+  // Regression floors (31 Dec 2026: 89.7% and 83.9%).
+  expect(summary.withinOneLap).toBeGreaterThanOrEqual(0.8);
+  expect(summary.withinOneLapWhenStopIsNear).toBeGreaterThanOrEqual(0.75);
 }, 30 * 60_000);
