@@ -1,6 +1,7 @@
+import type { Ruling } from '@/lib/steward/types';
 import type { Priority } from '@/lib/tactical/triggers';
 import type { TacticalView } from '@/lib/tactical/view';
-import type { EngineerExpect } from './scenario';
+import type { EngineerExpect, StewardExpect } from './scenario';
 
 export interface Line {
   text: string;
@@ -135,5 +136,15 @@ export function checkCoach(out: { tip: { corner: string; fix: string; amount: nu
   if (e.amount && (t.amount < e.amount[0] || t.amount > e.amount[1])) f.push(`amount ${t.amount} outside ${e.amount[0]}-${e.amount[1]}`);
   if (!t.text.includes(t.corner)) f.push('line does not name the corner');
   if (t.text.trim().split(/\s+/).length > 15) f.push('line over 15 words');
+  return f;
+}
+
+/** A steward ruling against the scenario: an accepted verdict, the right driver, a relevant article. */
+export function checkSteward(r: Pick<Ruling, 'verdict' | 'guilty' | 'articles'>, e: StewardExpect): string[] {
+  const f: string[] = [];
+  const match = e.accept.find((a) => a.verdict === r.verdict);
+  if (!match) f.push(`verdict ${r.verdict} (expected ${e.accept.map((a) => a.verdict).join(' or ')})`);
+  else if (match.guilty !== r.guilty) f.push(`guilty ${r.guilty ?? 'nobody'} (expected ${match.guilty ?? 'nobody'})`);
+  if (!r.articles.some((a) => e.articles.includes(a))) f.push(`cited ${r.articles.join(', ')} (expected one of ${e.articles.join(', ')})`);
   return f;
 }

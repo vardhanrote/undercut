@@ -13,8 +13,10 @@ import type { CrewStateType } from '@/lib/agents/state';
 import { computeFeatures } from '@/lib/tactical/features';
 import { rivalAnalystNode } from '@/lib/agents/rivalAnalyst/node';
 import { drivingCoachNode } from '@/lib/agents/drivingCoach/node';
-import { checkCoach, checkLine, checkRival, type Line } from './checks';
-import type { CoachScenario, EngineerScenario, RivalScenario } from './scenario';
+import { geminiEmbedder, retrieve, ruleOnIncidents } from '@/lib/agents/steward/node';
+import { describeIncident } from '@/lib/steward/search';
+import { checkCoach, checkLine, checkRival, checkSteward, type Line } from './checks';
+import type { CoachScenario, EngineerScenario, RivalScenario, StewardScenario } from './scenario';
 
 declare global {
   interface ImportMeta {
@@ -23,10 +25,11 @@ declare global {
   }
 }
 
-const SUITES: Record<string, Record<string, { default: EngineerScenario | RivalScenario | CoachScenario }>> = {
+const SUITES: Record<string, Record<string, { default: EngineerScenario | RivalScenario | CoachScenario | StewardScenario }>> = {
   engineer: import.meta.glob('../scenarios/engineer/*.ts', { eager: true }),
   rival: import.meta.glob('../scenarios/rival/*.ts', { eager: true }),
   coach: import.meta.glob('../scenarios/coach/*.ts', { eager: true }),
+  steward: import.meta.glob('../scenarios/steward/*.ts', { eager: true }),
 };
 
 const suite = process.env.EVAL_SUITE ?? 'engineer';
@@ -56,6 +59,8 @@ it(`${suite} eval`, async () => {
     .sort((a, b) => a.id.localeCompare(b.id));
   const crew = buildPitCrew(gw);
   const results: { id: string; why: string; runs: RunResult[] }[] = [];
+  /** Steward only: did search alone (before the rules' articles are added) find the scenario's articles? */
+  const recall = { embeddings: 0, keywords: 0, n: 0 };
 
   for (const s of scenarios) {
     const out: RunResult[] = [];
@@ -76,6 +81,26 @@ it(`${suite} eval`, async () => {
         const res = await node(state, {});
         const rep = res.reports!.drivingCoach!;
         out.push({ text: rep.tip ? rep.tip.text : null, priority: rep.tip ? `${rep.tip.corner} ${rep.tip.fix} ${rep.tip.amount}` : 'no tip', source: res.thoughts?.[0]?.source ?? 'rules', failures: checkCoach(rep, cs.expect), ms: Date.now() - t0 });
+        await pause(400);
+      }
+      results.push({ id: s.id, why: s.why, runs: out });
+      continue;
+    }
+    if (suite === 'steward') {
+      const ss = s as StewardScenario;
+      const desc = [describeIncident(ss.incident)];
+      const embed = geminiEmbedder(process.env.GOOGLE_API_KEY);
+      const byEmb = await retrieve(desc, embed);
+      const byKw = await retrieve(desc, null);
+      const hit = (found: { id: string }[]) => ss.expect.articles.filter((a) => found.some((f) => f.id === a)).length / ss.expect.articles.length;
+      if (byEmb.method === 'embeddings') recall.embeddings += hit(byEmb.articles[0]!);
+      recall.keywords += hit(byKw.articles[0]!);
+      recall.n++;
+      for (let r = 0; r < runs; r++) {
+        const t0 = Date.now();
+        const res = await ruleOnIncidents(gw, [ss.incident], embed);
+        const rul = res.rulings[0]!;
+        out.push({ text: rul.reasoning, priority: `${rul.verdict} ${rul.guilty ?? '-'} [${rul.articles.join(', ')}]`, source: rul.source, failures: checkSteward(rul, ss.expect), ms: Date.now() - t0 });
         await pause(400);
       }
       results.push({ id: s.id, why: s.why, runs: out });
@@ -146,9 +171,10 @@ it(`${suite} eval`, async () => {
     lines.push(`${ok === r.runs.length ? 'PASS' : 'FAIL'} ${ok}/${r.runs.length}  ${r.id}`);
     for (const x of r.runs) lines.push(`      ${x.failures.length ? '✗' : '✓'} [${x.source}, ${x.ms} ms] ${x.text === null ? '(silent)' : `"${x.text}" (${x.priority})`}${x.failures.length ? `  → ${x.failures.join(', ')}` : ''}`);
   }
+  if (recall.n) lines.push(`\nretrieval recall@4 (expected articles found by search alone): embeddings ${Math.round((100 * recall.embeddings) / recall.n)}%, keywords ${Math.round((100 * recall.keywords) / recall.n)}%`);
   console.log(lines.join('\n'));
   mkdirSync('results', { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  writeFileSync(`results/${suite}-${stamp}.json`, JSON.stringify({ suite, runs, passed, total, models: { groq: modelName('groq'), gemini: modelName('gemini') }, results }, null, 2));
+  writeFileSync(`results/${suite}-${stamp}.json`, JSON.stringify({ suite, runs, passed, total, models: { groq: modelName('groq'), gemini: modelName('gemini') }, ...(recall.n ? { recall } : {}), results }, null, 2));
   expect(passed / total).toBeGreaterThanOrEqual(minScore);
 });

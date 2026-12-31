@@ -37,6 +37,7 @@ import { cornerDeltas, cornerZones, type CornerDelta, type CornerZone, type LapT
 import { LapRecorder } from '@/lib/coach/recorder';
 import { clearProfile, emptyProfile, loadProfile, saveProfile, tendencies, updateProfile, type DriverProfile } from '@/lib/coach/profile';
 import { ReplayRecorder, type Replay } from '@/lib/replay/recorder';
+import { StewardWitness } from '@/lib/steward/witness';
 import type { ReplayPlayer } from '@/lib/replay/player';
 
 /** One of the player's laps, as the coach and the debrief see it. */
@@ -242,6 +243,8 @@ export class DriveSession {
   profile: DriverProfile = loadProfile();
   /** Everything needed to replay the race afterwards (AI Director highlights). */
   readonly recorder: ReplayRecorder;
+  /** Evidence for the Steward: the player's contacts and track-limit cases. */
+  readonly witness: StewardWitness;
   /** Set while the debrief plays a replay: the scene shows the recording, the sim is paused. */
   replay: ReplayPlayer | null = null;
   private moved = new Map<number, { dir: 'up' | 'down'; until: number }>();
@@ -279,6 +282,8 @@ export class DriveSession {
     this.zones = cornerZones(this.track, this.referenceSpeed);
     this.lapRecorder = new LapRecorder(this.track.n, this.track.step);
     this.recorder = new ReplayRecorder(this.race.cars.length);
+    const ref = this.referenceSpeed;
+    this.witness = new StewardWitness(this.race, this.track, this.teams.map((t, i) => (i === 0 ? 'YOU' : t.driver.code)), (s) => ref[this.track.indexAt(s)]!);
     this.prev = this.race.cars.map(({ state: s }) => ({ x: s.x, y: s.y, z: s.z, heading: s.heading }));
     this.snapshot = this.buildSnapshot();
     this.input.onFirstInput = () => this.startLights();
@@ -432,6 +437,7 @@ export class DriveSession {
         const trace = this.lapRecorder.sample(this.car, this.race.time);
         if (trace) this.onPlayerLap(trace);
         this.recorder.sample(this.race, this.race.time - this.startTime);
+        this.witness.sample(this.race.time - this.startTime, events);
       }
       // What-If: keep the world as it was when the player started each lap.
       if (this.car.timing.lap !== lapBefore && this.car.timing.lap >= 1 && !this.car.finished) {

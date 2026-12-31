@@ -1,0 +1,53 @@
+# Every push and pull request: typecheck and unit tests (no secrets, no model calls).
+# Pushes to main and pull requests also run the evals that need no model: garage gain on
+# held-out seeds and rival pit-prediction accuracy.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run typecheck
+      - run: pnpm turbo run test:unit
+
+  evals:
+    name: Evals without models
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Garage (setup gain on held-out seeds)
+        run: pnpm --filter @undercut/evals run garage
+      - name: Rival pit-prediction accuracy
+        run: pnpm --filter @undercut/evals run rival-accuracy
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results-free
+          path: packages/evals/results/*.json
