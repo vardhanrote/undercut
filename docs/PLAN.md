@@ -209,6 +209,12 @@ flowchart LR
 - **What-If Engine:** the strategist re-runs the race from any lap with a different decision (deterministic replay plus the alternative), e.g. "Pitting on lap 4 would have finished P3, not P5."
 - **Steward:** on contact or repeated track limits, it looks up the game's own short **sporting code** (written by us, searched with RAG) plus vision evidence frames, then gives a ruling and its reasoning.
 
+**As built in Week 9: Steward** (`lib/steward`, `lib/agents/steward`, `packages/data/src/sportingCode.ts`). Our own 25-article sporting code (racing incidents, causing a collision with a penalty guide by speed and consequence, overtaking into a corner, moving across, rejoining, track limits, pit lane, flags). Its articles are embedded once with Gemini (`gemini-embedding-2`, 256 dimensions, vectors committed); BM25 keyword search is the fallback. During the race a witness watches the player's contacts (closing ≥ 3 m/s) and third-plus track-limits strikes, and after 5 s records the evidence: closing speed, nose-to-tail or side by side, who steered across, who was alongside, places and speed lost (against the reference lap), and who left the track. In the debrief a rule-based steward rules at once; then one model call (Gemini, then Groq) rules on every incident with the retrieved articles plus the rules' own. Guard rails: only articles it was shown, a penalty the cited article allows, and an involved driver; otherwise that ruling falls back to the rules. Each incident gets a replay highlight ("Watch it"). Vision evidence frames are not used yet: the evidence is the race recording.
+
+**As built in Week 9: Broadcast Lab** (`/lab`). Drop in a video or image: car-det runs in a worker in the visitor's browser (nothing is uploaded), with the Kalman tracker numbering cars, model time, frames a second and cars per frame. About 6 frames a second at 155 ms a frame on 4 threads on the dev machine. car-det has only seen UNDERCUT frames, so accuracy on real broadcast footage is not measured yet; a fine-tune on real footage is a Week 10 option.
+
+**As built in Week 9: Engineering page** (`/engineering`). The system diagram with a real headless race running in the page (the game's sim, tactical layer and routing, no model calls): each tactical event pulses to the specialists it would wake. Then the four speeds, the eval table and links to the code.
+
 ### 2.6 Computer vision
 
 **Why vision when the simulator already knows everything?** The agents run in **sensor mode**: they only know what the cameras see, like a real team that can't read the other cars' data. A toggle switches to **oracle mode** (the true game state). The app measures how far decisions in the two modes differ. That's an honest, measurable result for the README.
@@ -410,6 +416,7 @@ FastF1 gives the line cars actually drove, not the track edges, so **track width
 | **Vision** | mAP@50 on synthetic and real test sets; fps on the i3 laptop | ≥ 10 fps perception, steady 60 fps render on "low" |
 | **Latency** | Event → speech, 95th percentile | < 2.5 s |
 | **Garage** (Week 8) | 6 complaints on 2 tracks, rules only; the final setup re-run against the base on 6 held-out seeds the tuning never saw. `pnpm --filter @undercut/evals run garage` | 1.06 ± 0.50 s a lap faster (worst session 0.49 s; claimed and held-out gains agree within 0.04 s), 31 Dec 2026 |
+| **Steward** (Week 9) | 11 incidents (rear-ends light, heavy and costly; a late lunge; a rival moving across; side by side; a light tap; unsafe rejoin; track limits warning, penalty and forced off): verdict, who is penalised, the article cited. `pnpm --filter @undercut/evals run eval -- --suite steward` | 22/22 (100%), every ruling by a model (Gemini); retrieval finds the deciding article in the top 4 for 77% (embeddings) vs 80% (BM25), so the rules' articles are always added, 31 Dec 2026 |
 
 ---
 
@@ -456,7 +463,7 @@ The higher visual bar adds about 2 weeks.
 | 8 | Garage Setup Engineer (animated car), What-If Engine, pit-wall view | Watch the agent tune the car by itself |
 | 9 | Steward with RAG, Broadcast Lab, eval suite in CI, Engineering page | Rule on an incident; detect cars in a real clip |
 | 10 | Performance pass on your laptop, polish, **cinematic video rendered at Ultra**, README, blog post | Launch |
-| | **Progress:** weeks 1 to 6 are live (Week 6: models trained on Kaggle, two sensor cameras sharing one inference, worker, tracker, camera gaps, track-seg excursions, the vision panel (V) and the cameras/true-data switch; real-time fps on the owner's laptop is still to measure). Week 7 is live (Rival Analyst, Driving Coach, driver profile, talk to the crew with Groq Whisper, debrief with AI Director replays). Week 8 is on `week-8/garage`: the garage with the autonomous Setup Engineer, What-If re-runs in the debrief, the pit-wall view. | |
+| | **Progress:** weeks 1 to 6 are live (Week 6: models trained on Kaggle, two sensor cameras sharing one inference, worker, tracker, camera gaps, track-seg excursions, the vision panel (V) and the cameras/true-data switch; real-time fps on the owner's laptop is still to measure). Week 7 is live (Rival Analyst, Driving Coach, driver profile, talk to the crew with Groq Whisper, debrief with AI Director replays). Week 8 is live (the garage with the autonomous Setup Engineer, What-If re-runs in the debrief, the pit-wall view). Week 9 is on `week-9/steward`: the Steward (RAG over our sporting code), the Broadcast Lab, CI on GitHub Actions (typecheck and unit tests on every push, evals without models on main, live agent evals weekly), the Engineering page. | |
 | Stretch | Race Replay Lab on OpenF1: the Shadow Pit Wall predicts real teams' pit stops from past races | |
 
 ---
