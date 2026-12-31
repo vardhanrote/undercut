@@ -55,12 +55,9 @@ export function VisionPanel({ session }: { session: DriveSession }) {
   useEffect(() => setOn(loadOn()), []);
 
   useEffect(() => {
-    session.onUiKey = (code) => {
+    return session.onUiKey((code) => {
       if (code === 'KeyV') setOn((v) => (saveOn(!v), !v));
-    };
-    return () => {
-      session.onUiKey = null;
-    };
+    });
   }, [session]);
 
   useEffect(() => {

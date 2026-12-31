@@ -11,9 +11,11 @@ import { parseLaps } from '@/lib/game/constants';
 import { RadioController } from '@/lib/game/radio';
 import { DriveSession } from '@/lib/game/session';
 import { RadioCard } from './RadioCard';
+import { Debrief } from './Debrief';
 import { Hud } from './Hud';
 import { QualityPicker } from './QualityPicker';
 import { SoundToggle } from './SoundToggle';
+import { TalkMenu } from './TalkMenu';
 import { VisionPanel } from './VisionPanel';
 
 // three.js needs the browser: load the scene on the client only.
@@ -24,6 +26,7 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
   const [radio, setRadio] = useState<RadioController | null>(null);
   const [setting, setSetting] = useState<QualitySetting | null>(null);
   const [detected, setDetected] = useState<Quality | null>(null);
+  const [debrief, setDebrief] = useState(false);
   const [time, setTime] = useState<TimeOfDay>(() => defaultTimeOfDay(TRACKS[trackId]));
 
   useEffect(() => {
@@ -67,13 +70,15 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
         <>
           {/* Remount the canvas on a preset change: antialiasing is fixed per WebGL context. */}
           <DriveScene key={quality} session={session} quality={quality} time={time} />
-          <Hud session={session} />
+          {!debrief && <Hud session={session} onDebrief={() => setDebrief(true)} />}
+          {debrief && <Debrief session={session} onClose={() => setDebrief(false)} />}
           <SoundToggle session={session} radio={radio} />
-          {radio && <RadioCard radio={radio} teamColour={session.teams[0]!.livery.primary} />}
+          {!debrief && <TalkMenu session={session} />}
+          {radio && !debrief && <RadioCard radio={radio} teamColour={session.teams[0]!.livery.primary} />}
         </>
       )}
       {setting && <QualityPicker setting={setting} detected={detected} onChange={choose} time={time} onTimeChange={setTime} />}
-      <div className="absolute bottom-5 left-4 flex items-end gap-2 md:left-6">
+      <div className={`absolute bottom-5 left-4 flex items-end gap-2 md:left-6 ${debrief ? 'hidden' : ''}`}>
         <Link href="/race" className="bg-asphalt/80 px-3 py-1.5 font-timing text-base text-signal backdrop-blur hover:text-red">
           Back to circuits
         </Link>

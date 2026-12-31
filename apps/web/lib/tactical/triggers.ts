@@ -12,7 +12,12 @@ export type Incident =
   | { type: 'pitIn'; compound: Compound }
   | { type: 'pitOut'; compound: Compound }
   | { type: 'start' }
-  | { type: 'finish'; position: number };
+  | { type: 'finish'; position: number }
+  /** The driver asked the crew something (push-to-talk menu). */
+  | { type: 'driverQuery'; q: DriverQuestion };
+
+export const DRIVER_QUESTIONS = ['gap', 'tyres', 'box', 'pace'] as const;
+export type DriverQuestion = (typeof DRIVER_QUESTIONS)[number];
 
 export type TacticalEventType =
   | 'lap'
@@ -44,6 +49,7 @@ const INCIDENT_PRIORITY: Record<Incident['type'], Priority> = {
   pitOut: 'normal',
   start: 'info',
   finish: 'normal',
+  driverQuery: 'normal',
 };
 
 /**
@@ -73,7 +79,8 @@ export class TriggerEngine {
     for (const i of incidents) {
       const { type, ...rest } = i;
       const priority = i.type === 'trackLimits' && i.strikes >= 3 ? 'urgent' : INCIDENT_PRIORITY[type];
-      const key = i.type === 'rivalPitted' ? `pit-${i.code}` : i.type === 'trackLimits' ? `limits-${i.strikes}` : `${type}-${Math.floor(now)}`;
+      const key =
+        i.type === 'rivalPitted' ? `pit-${i.code}` : i.type === 'trackLimits' ? `limits-${i.strikes}` : i.type === 'driverQuery' ? `ask-${i.q}-${now.toFixed(1)}` : `${type}-${Math.floor(now)}`;
       emit(type, priority, key, rest as Record<string, string | number>);
     }
 

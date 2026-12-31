@@ -51,7 +51,8 @@ export function engineerSpeak(models: ModelGateway): CrewNode {
         if (ok) {
           // Priority is the tactical layer's call (deterministic), not the model's: a box call is
           // urgent, everything else keeps the event's priority.
-          line = o.say ? { text: o.text.trim(), priority: mustBox ? 'urgent' : event.priority } : null;
+          // The driver asked a question: always answer, even when the model would stay quiet.
+          line = o.say ? { text: o.text.trim(), priority: mustBox ? 'urgent' : event.priority } : event.type === 'driverQuery' ? draft : null;
           source = r.model;
         }
       } catch {
