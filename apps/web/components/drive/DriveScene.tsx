@@ -9,6 +9,7 @@ import { buildVenue } from '@undercut/trackside/three';
 import { CameraRig } from '@/lib/game/camera';
 import type { DriveSession } from '@/lib/game/session';
 import { Cars } from './Cars';
+import { SensorCams } from './SensorCams';
 
 export function Venue({ session, layout }: { session: DriveSession; layout: Layout }) {
   const venue = useMemo(() => buildVenue(session.track, layout), [session, layout]);
@@ -97,6 +98,7 @@ export default function DriveScene({ session, quality, time }: { session: DriveS
       <Venue session={session} layout={layout} />
       <Simulation session={session} />
       <Cars session={session} quality={layout.quality} />
+      <SensorCams session={session} />
       <DevFrameHook session={session} />
     </Canvas>
   );

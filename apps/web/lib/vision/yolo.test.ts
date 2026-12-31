@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeDetections, iou, letterbox } from './yolo';
+import { decodeDetections, decodeSegmentation, iou, letterbox } from './yolo';
 
 describe('letterbox', () => {
   it('fits a 16:9 frame with grey bars top and bottom', () => {
@@ -41,5 +41,24 @@ describe('iou', () => {
     const a = { x0: 0, y0: 0, x1: 10, y1: 10, score: 1, cls: 0 };
     expect(iou(a, a)).toBe(1);
     expect(iou(a, { ...a, x0: 20, x1: 30 })).toBe(0);
+  });
+});
+
+describe('decodeSegmentation', () => {
+  it('paints each region inside its box where the mask is positive', () => {
+    // Two anchors, two classes, one mask coefficient, 4x4 prototypes (input 320 -> 80 px per cell).
+    const anchors = 2;
+    const rows = [
+      // cx, cy, w, h, score class 0, score class 1, coefficient
+      [80, 160, 160, 320, 0.9, 0.0, 1],
+      [240, 160, 160, 320, 0.0, 0.8, -1],
+    ];
+    const out0 = new Float32Array(7 * anchors);
+    rows.forEach((r, i) => r.forEach((v, k) => (out0[k * anchors + i] = v)));
+    // Prototype: +1 on the top two rows, -1 on the bottom two.
+    const protos = new Float32Array(16).map((_, p) => (p < 8 ? 1 : -1));
+    const map = decodeSegmentation(out0, protos, anchors, 2, 1, 4);
+    // Class 0 (left half, coefficient +1): top rows only. Class 1 (right half, -1): bottom rows only.
+    expect(Array.from(map)).toEqual([1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 2, 2, 0, 0, 2, 2]);
   });
 });

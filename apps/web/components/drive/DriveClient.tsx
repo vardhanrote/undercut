@@ -14,6 +14,7 @@ import { RadioCard } from './RadioCard';
 import { Hud } from './Hud';
 import { QualityPicker } from './QualityPicker';
 import { SoundToggle } from './SoundToggle';
+import { VisionPanel } from './VisionPanel';
 
 // three.js needs the browser: load the scene on the client only.
 const DriveScene = dynamic(() => import('./DriveScene'), { ssr: false });
@@ -72,9 +73,12 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
         </>
       )}
       {setting && <QualityPicker setting={setting} detected={detected} onChange={choose} time={time} onTimeChange={setTime} />}
-      <Link href="/race" className="absolute bottom-5 left-4 bg-asphalt/80 px-3 py-1.5 font-timing text-base text-signal backdrop-blur hover:text-red md:left-6">
-        Back to circuits
-      </Link>
+      <div className="absolute bottom-5 left-4 flex items-end gap-2 md:left-6">
+        <Link href="/race" className="bg-asphalt/80 px-3 py-1.5 font-timing text-base text-signal backdrop-blur hover:text-red">
+          Back to circuits
+        </Link>
+        {session && <VisionPanel session={session} />}
+      </div>
     </main>
   );
 }

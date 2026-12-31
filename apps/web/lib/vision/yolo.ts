@@ -48,6 +48,8 @@ export interface Detection {
   y1: number;
   score: number;
   cls: number;
+  /** Which output column it came from (segmentation needs it for the mask coefficients). */
+  anchor?: number;
 }
 
 /** Intersection over union of two boxes. */
@@ -95,10 +97,50 @@ export function decodeDetections(
       y1: (cy + bh / 2 - lb.padY) * lb.scale,
       score: best,
       cls,
+      anchor: i,
     });
   }
   found.sort((a, b) => b.score - a.score);
   const kept: Detection[] = [];
   for (const d of found) if (!kept.some((k) => k.cls === d.cls && iou(k, d) > maxIou)) kept.push(d);
   return kept;
+}
+
+/**
+ * Decodes a YOLO-seg head into a class map at prototype resolution (protoSize x protoSize, in
+ * input pixels / 4). `out0` is [1, 4 + classes + nm, anchors], `protos` is [1, nm, P, P].
+ * Map values: 0 = nothing found, k + 1 = class k. Higher-scoring regions win overlaps.
+ */
+export function decodeSegmentation(
+  out0: Float32Array,
+  protos: Float32Array,
+  anchors: number,
+  classes: number,
+  nm: number,
+  protoSize: number,
+  minScore = 0.3,
+): Uint8Array {
+  const dets = decodeDetections(out0, anchors, classes, { scale: 1, padX: 0, padY: 0 }, minScore, 0.5);
+  const map = new Uint8Array(protoSize * protoSize);
+  const plane = protoSize * protoSize;
+  const k = protoSize / INPUT;
+  const coeff = new Float32Array(nm);
+  // Lowest score first so the best region is painted last.
+  for (const d of dets.slice().reverse()) {
+    const a = d.anchor!;
+    for (let m = 0; m < nm; m++) coeff[m] = out0[(4 + classes + m) * anchors + a]!;
+    const x0 = Math.max(0, Math.floor(d.x0 * k));
+    const x1 = Math.min(protoSize, Math.ceil(d.x1 * k));
+    const y0 = Math.max(0, Math.floor(d.y0 * k));
+    const y1 = Math.min(protoSize, Math.ceil(d.y1 * k));
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const p = y * protoSize + x;
+        let v = 0;
+        for (let m = 0; m < nm; m++) v += coeff[m]! * protos[m * plane + p]!;
+        if (v > 0) map[p] = d.cls + 1; // sigmoid(v) > 0.5
+      }
+    }
+  }
+  return map;
 }
