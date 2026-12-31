@@ -331,7 +331,7 @@ function StartLights({ h }: { h: HudSnapshot }) {
           <p className="mt-2 font-timing text-base text-smoke">
             {h.totalLaps} laps against seven rivals. Arrow keys or WASD to drive, Space for DRS in the zones.
             <br />Q switches the energy mode, hold E for overtake mode within a second of the car ahead.
-            <br />B calls you into the pits (press again to pick the tyre), C changes camera, M toggles sound, R resets the car, hold T to talk to the crew.
+            <br />B calls you into the pits (press again to pick the tyre), C changes camera, M toggles sound, R resets the car, hold T to talk to the crew, P opens the pit wall.
           </p>
         </div>
       )}

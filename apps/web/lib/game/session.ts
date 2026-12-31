@@ -208,6 +208,8 @@ export class DriveSession {
   readonly world: RaceWorld;
   /** The world at the start of each of the player's laps, for What-If re-runs. */
   readonly snapshots = new Map<number, WorldSnapshot>();
+  /** Every car's stints (index = car id): the tyre and the lap it started on. */
+  readonly stints: { compound: Compound; fromLap: number }[][];
   /** The player's pit stops: in on which lap, for which tyre. */
   readonly playerStops: { lap: number; compound: Compound }[] = [];
   /** Things that happened since the tactical layer last looked. */
@@ -262,6 +264,7 @@ export class DriveSession {
       compounds: START_COMPOUNDS,
       wearScale: WEAR_SCALE,
     });
+    this.stints = this.race.cars.map((c) => [{ compound: c.tyres.compound, fromLap: 1 }]);
     // A setup from the garage changes only the player's car; the rivals race the base setup.
     this.garageSetup = loadRaceSetup(trackId);
     if (this.garageSetup) this.race.cars[0]!.params = applySetup(this.garageSetup);
@@ -481,6 +484,7 @@ export class DriveSession {
 
   private onEvent(e: SimEvent) {
     if (e.type === 'pitIn') {
+      this.stints[e.car]?.push({ compound: e.compound, fromLap: e.lap + 1 });
       if (e.car === 0) {
         this.playerStops.push({ lap: e.lap, compound: e.compound });
         this.boxRequest = null;
