@@ -4,26 +4,72 @@ import { SIM_DT, type Race, type SimCar } from './race';
 import type { Track } from './track';
 import { tyreGrip } from './tyres';
 
+export interface ProfileOptions {
+  /**
+   * Garage test driver: the axle that runs out of grip first sets the cornering speed
+   * (aero and mechanical balance), and brake bias away from ideal costs braking.
+   * Off by default, so races and the coach's reference lap are unchanged.
+   */
+  balanceAware?: boolean;
+}
+
+/** Ideal front brake bias for a car: static front weight plus load transfer under braking. */
+export function idealBrakeBias(p: CarParams): number {
+  return (p.wheelbaseM - p.cgToFrontM) / p.wheelbaseM + 0.12;
+}
+
+/** Share of the possible braking a given bias delivers (1 at the ideal). */
+export function brakeEfficiency(p: CarParams): number {
+  const ideal = idealBrakeBias(p);
+  const raw = Math.min(ideal / p.brakeBiasFront, (1 - ideal) / (1 - p.brakeBiasFront), 1);
+  return 1 - 0.5 * (1 - raw);
+}
+
 /**
  * Maximum speed at every centreline point: cornering limit from curvature (including
  * downforce), then braking and acceleration limits propagated around the lap.
  */
-export function buildSpeedProfile(track: Track, p: CarParams = DEFAULT_CAR, gripScale = 0.9): Float64Array {
+export function buildSpeedProfile(
+  track: Track,
+  p: CarParams = DEFAULT_CAR,
+  gripScale = 0.9,
+  opts: ProfileOptions = {},
+): Float64Array {
   const n = track.n;
   const ds = track.step;
   const mu = p.mu * gripScale;
   const k = (0.5 * p.airDensity * p.clA) / p.massKg; // downforce per v^2 per kg
   const dragK = (0.5 * p.airDensity * p.cdA) / p.massKg;
   const vTop = 100;
+  // Balance-aware: each axle is mu_i * (g + k_i v^2) with k_i its share of downforce over its share of weight.
+  const L = p.wheelbaseM;
+  const frontShare = (L - p.cgToFrontM) / L;
+  const muF = mu * (p.muFrontScale ?? 1);
+  const muR = mu * (p.muRearScale ?? 1);
+  const kF = (k * p.aeroBalanceFront) / frontShare;
+  const kR = (k * (1 - p.aeroBalanceFront)) / (1 - frontShare);
+  const brakeEff = opts.balanceAware ? brakeEfficiency(p) : 1;
   const v = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     // Look a little ahead and behind: the tightest point nearby sets the speed.
     let curv = 0;
     for (let j = -6; j <= 6; j++) curv = Math.max(curv, Math.abs(track.curvature[track.wrap(i + j)]!));
-    const denom = curv - mu * k;
-    v[i] = denom <= 0 ? vTop : Math.min(vTop, Math.sqrt((mu * GRAVITY) / denom));
+    if (opts.balanceAware) {
+      let lim = vTop;
+      for (const [m, ka] of [
+        [muF, kF],
+        [muR, kR],
+      ] as const) {
+        const denom = curv - m * ka;
+        if (denom > 0) lim = Math.min(lim, Math.sqrt((m * GRAVITY) / denom));
+      }
+      v[i] = lim;
+    } else {
+      const denom = curv - mu * k;
+      v[i] = denom <= 0 ? vTop : Math.min(vTop, Math.sqrt((mu * GRAVITY) / denom));
+    }
   }
-  const brakeDecel = (sp: number) => 0.8 * mu * (GRAVITY + k * sp * sp) + dragK * sp * sp;
+  const brakeDecel = (sp: number) => brakeEff * 0.8 * mu * (GRAVITY + k * sp * sp) + dragK * sp * sp;
   const accel = (sp: number) =>
     Math.max(0, Math.min(p.powerW / (p.massKg * Math.max(sp, 5)), mu * GRAVITY * 0.55) - dragK * sp * sp);
   // Two passes each way so limits carry across the start/finish line.
@@ -48,6 +94,8 @@ export interface AutoDriverOptions {
   gripScale?: number;
   /** Lateral offset from the centreline to follow (m, positive = left). */
   lineOffset?: number;
+  /** Garage test driver: drive to the balance-aware profile (see ProfileOptions). */
+  balanceAware?: boolean;
 }
 
 /**
@@ -58,6 +106,7 @@ export class AutoDriver {
   private profile: Float64Array;
   private readonly lineOffset: number;
   private readonly gripScale: number;
+  private readonly profileOpts: ProfileOptions;
   /** Tyre grip the current profile was built for: the driver adapts to compound and wear. */
   private builtForGrip = 1;
 
@@ -67,7 +116,8 @@ export class AutoDriver {
     opts: AutoDriverOptions = {},
   ) {
     this.gripScale = opts.gripScale ?? 0.9;
-    this.profile = buildSpeedProfile(track, params, this.gripScale);
+    this.profileOpts = { balanceAware: opts.balanceAware };
+    this.profile = buildSpeedProfile(track, params, this.gripScale, this.profileOpts);
     this.lineOffset = opts.lineOffset ?? 0;
   }
 
@@ -80,7 +130,7 @@ export class AutoDriver {
     const grip = tyreGrip(car.tyres);
     if (Math.abs(grip - this.builtForGrip) > 0.004) {
       this.builtForGrip = grip;
-      this.profile = buildSpeedProfile(this.track, this.params, this.gripScale * grip);
+      this.profile = buildSpeedProfile(this.track, this.params, this.gripScale * grip, this.profileOpts);
     }
     const st = car.state;
     const v = speedOf(st);

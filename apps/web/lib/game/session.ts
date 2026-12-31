@@ -1,3 +1,4 @@
+import { loadRaceSetup } from '@/lib/garage/saved';
 import { PLAYER_TEAM_ID, TRACKS, buildField, type Team, type TrackId } from '@undercut/data';
 import {
   COMPOUNDS,
@@ -10,9 +11,11 @@ import {
   RivalDriver,
   SIM_DT,
   Track,
+  applySetup,
   buildSpeedProfile,
   speedOf,
   type CarState,
+  type Setup,
   type Compound,
   type Controls,
   type EnergyMode,
@@ -237,6 +240,8 @@ export class DriveSession {
   /** Set while the debrief plays a replay: the scene shows the recording, the sim is paused. */
   replay: ReplayPlayer | null = null;
   private moved = new Map<number, { dir: 'up' | 'down'; until: number }>();
+  /** The garage setup the player races with at this circuit, if any. */
+  readonly garageSetup: Setup | null;
 
   constructor(
     readonly trackId: TrackId,
@@ -254,6 +259,9 @@ export class DriveSession {
       compounds: START_COMPOUNDS,
       wearScale: WEAR_SCALE,
     });
+    // A setup from the garage changes only the player's car; the rivals race the base setup.
+    this.garageSetup = loadRaceSetup(trackId);
+    if (this.garageSetup) this.race.cars[0]!.params = applySetup(this.garageSetup);
     this.pitWall = new RivalPitWall(this.race, laps, this.track.data.reference.lapTimeS * AI_PACE_RATIO);
     this.rivals = this.race.cars.map((c) => (c.id === 0 ? null : new RivalDriver(this.track, c.params, { pace: this.teams[c.id]!.pace })));
     this.minis = new MiniSectors(this.track.length);

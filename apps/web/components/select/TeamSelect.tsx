@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { HOUSE_RESERVE, PLAYER_TEAM_ID, TEAMS, TRACKS, isTeamId, type TrackId } from '@undercut/data';
 import { RACE_LENGTHS, parseLaps, type RaceLength } from '@/lib/game/constants';
+import { loadRaceSetup, saveRaceSetup } from '@/lib/garage/saved';
 
 const TeamStage = dynamic(() => import('./TeamStage'), { ssr: false });
 
@@ -25,6 +26,7 @@ export function TeamSelect({ trackId }: { trackId: TrackId }) {
   const [index, setIndex] = useState(0);
   const [reduce, setReduce] = useState(false);
   const [laps, setLaps] = useState<RaceLength>(5);
+  const [garage, setGarage] = useState(false);
   const team = TEAMS[index]!;
   const href = `/drive/${trackId}?team=${team.id}&laps=${laps}`;
   // A race lap for the AI is about 1.24x the pole lap.
@@ -36,10 +38,11 @@ export function TeamSelect({ trackId }: { trackId: TrackId }) {
       const saved = localStorage.getItem(KEY);
       if (saved && isTeamId(saved)) setIndex(TEAMS.findIndex((t) => t.id === saved));
       setLaps(parseLaps(localStorage.getItem(LAPS_KEY)));
+      setGarage(loadRaceSetup(trackId) !== null);
     } catch {
       /* storage blocked */
     }
-  }, []);
+  }, [trackId]);
 
   useEffect(() => {
     try {
@@ -99,6 +102,34 @@ export function TeamSelect({ trackId }: { trackId: TrackId }) {
               })}
             </div>
             <p className="mt-2 font-timing text-sm text-smoke">{DISTANCE_NOTE[laps]}</p>
+            <p className="mt-1 font-timing text-sm text-smoke">
+              {garage ? (
+                <>
+                  Your car runs the setup from the{' '}
+                  <Link href="/garage" className="text-signal underline-offset-4 hover:underline">
+                    garage
+                  </Link>
+                  .{' '}
+                  <button
+                    type="button"
+                    className="text-signal underline underline-offset-4 hover:text-red"
+                    onClick={() => {
+                      saveRaceSetup(trackId, null);
+                      setGarage(false);
+                    }}
+                  >
+                    Use the base setup
+                  </button>
+                </>
+              ) : (
+                <>
+                  Base setup.{' '}
+                  <Link href="/garage" className="text-signal underline-offset-4 hover:underline">
+                    Tune it in the garage
+                  </Link>
+                </>
+              )}
+            </p>
           </div>
         </div>
         <ul className="flex flex-col gap-1" role="listbox" aria-label="Team" aria-activedescendant={`team-${team.id}`}>

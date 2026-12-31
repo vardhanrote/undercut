@@ -441,7 +441,7 @@ export class Race {
     else if (delta > t.length / 2) delta -= t.length;
     const prevDistance = car.distance;
     car.distance += delta;
-    if (delta > 0 && !inPit) wearTyres(car.tyres, car.state.gripUseFront, car.state.gripUseRear, delta, this.wearScale);
+    if (delta > 0 && !inPit) wearTyres(car.tyres, car.state.gripUseFront, car.state.gripUseRear, delta, this.wearScale * (car.params.wearFactor ?? 1));
 
     // Timing loops: record when the car crossed each one.
     const newLoop = Math.floor(car.distance / LOOP_M);

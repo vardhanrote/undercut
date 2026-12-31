@@ -48,14 +48,18 @@ class MemoryWindow implements Limiter {
 
 let limiters: { session: Limiter; daily: Limiter; store: 'upstash' | 'memory' } | null = null;
 
-function getLimiters() {
-  if (limiters) return limiters;
-  // The Vercel Marketplace may add a custom prefix (this project uses UNDERCUT_BUDGET_).
+/** The Upstash Redis client when configured (Vercel Marketplace; this project's prefix is UNDERCUT_BUDGET_). */
+export function redisFromEnv(): Redis | null {
   const env = process.env;
   const url = env.UNDERCUT_BUDGET_KV_REST_API_URL ?? env.KV_REST_API_URL ?? env.UPSTASH_REDIS_REST_URL;
   const token = env.UNDERCUT_BUDGET_KV_REST_API_TOKEN ?? env.KV_REST_API_TOKEN ?? env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) {
-    const redis = new Redis({ url, token });
+  return url && token ? new Redis({ url, token }) : null;
+}
+
+function getLimiters() {
+  if (limiters) return limiters;
+  const redis = redisFromEnv();
+  if (redis) {
     limiters = {
       session: new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(SESSION_LIMIT, '30 m'), prefix: 'undercut:crew:session' }),
       daily: new Ratelimit({ redis, limiter: Ratelimit.fixedWindow(DAILY_LIMIT, '1 d'), prefix: 'undercut:crew:daily' }),
@@ -93,6 +97,36 @@ export async function spendBudget(sessionId: string, ip: string, ownKey: boolean
     return { ok: true, remaining: s.remaining };
   } catch {
     // The limiter is down: fail closed to the basic engineer rather than spend quota blind.
+    return { ok: false, remaining: 0, reason: 'daily' };
+  }
+}
+
+/**
+ * Garage sessions cost server CPU (about a minute of simulation each), and the free plan has
+ * a few CPU-hours a month, so they have their own, smaller limits.
+ */
+export const GARAGE_SESSION_LIMIT = 3;
+export const GARAGE_DAILY_LIMIT = 15;
+let garageLimiters: { session: Limiter; daily: Limiter } | null = null;
+
+export async function spendGarageRun(sessionId: string, ip: string): Promise<BudgetResult> {
+  if (!garageLimiters) {
+    const redis = redisFromEnv();
+    garageLimiters = redis
+      ? {
+          session: new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(GARAGE_SESSION_LIMIT, '30 m'), prefix: 'undercut:garage:session' }),
+          daily: new Ratelimit({ redis, limiter: Ratelimit.fixedWindow(GARAGE_DAILY_LIMIT, '1 d'), prefix: 'undercut:garage:daily' }),
+        }
+      : { session: new MemoryWindow(GARAGE_SESSION_LIMIT, SESSION_WINDOW_MS), daily: new MemoryWindow(GARAGE_DAILY_LIMIT, 24 * 60 * 60 * 1000) };
+  }
+  try {
+    const who = createHash('sha256').update(ip).digest('base64url').slice(0, 12);
+    const s = await garageLimiters.session.limit(`${sessionId}:${who}`);
+    if (!s.success) return { ok: false, remaining: 0, reason: 'session' };
+    const d = await garageLimiters.daily.limit('site');
+    if (!d.success) return { ok: false, remaining: s.remaining, reason: 'daily' };
+    return { ok: true, remaining: s.remaining };
+  } catch {
     return { ok: false, remaining: 0, reason: 'daily' };
   }
 }

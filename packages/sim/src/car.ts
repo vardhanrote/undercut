@@ -48,6 +48,11 @@ export interface CarParams {
   /** Driving assists: keep each axle inside its grip so full-on keyboard inputs don't spin or lock the car. */
   tractionControl: boolean;
   abs: boolean;
+  /** Setup sheet (garage): grip multiplier per axle from the anti-roll bars. Default 1. */
+  muFrontScale?: number;
+  muRearScale?: number;
+  /** Setup sheet (garage): tyre wear multiplier from tyre pressure. Default 1. */
+  wearFactor?: number;
 }
 
 export const DEFAULT_CAR: CarParams = {
@@ -221,17 +226,19 @@ export function stepCar(p: CarParams, s: CarState, c: Controls, surf: Surface, d
   const fzF = (m * GRAVITY * b) / L + downforce * p.aeroBalanceFront;
   const fzR = (m * GRAVITY * a) / L + downforce * (1 - p.aeroBalanceFront);
   const mu = surf.mu;
+  const muF = mu * (p.muFrontScale ?? 1);
+  const muR = mu * (p.muRearScale ?? 1);
 
   // Tyre slip angles; forward speed floored so the model stays stable near standstill.
   const vxs = Math.max(Math.abs(vx), 3);
   const alphaF = Math.atan2(vy + a * r, vxs) - delta;
   const alphaR = Math.atan2(vy - b * r, vxs);
-  let fyF = -mu * fzF * Math.sin(p.tyreC * Math.atan(p.tyreB * alphaF));
-  let fyR = -mu * fzR * Math.sin(p.tyreC * Math.atan(p.tyreB * alphaR));
+  let fyF = -muF * fzF * Math.sin(p.tyreC * Math.atan(p.tyreB * alphaF));
+  let fyR = -muR * fzR * Math.sin(p.tyreC * Math.atan(p.tyreB * alphaR));
 
   // Grip left on each axle after the cornering force (used by the assists).
-  const spareF = Math.sqrt(Math.max(0, (0.97 * mu * fzF) ** 2 - fyF * fyF));
-  const spareR = Math.sqrt(Math.max(0, (0.97 * mu * fzR) ** 2 - fyR * fyR));
+  const spareF = Math.sqrt(Math.max(0, (0.97 * muF * fzF) ** 2 - fyF * fyF));
+  const spareR = Math.sqrt(Math.max(0, (0.97 * muR * fzR) ** 2 - fyR * fyR));
   let drive = s.throttle * Math.min((surf.powerW ?? p.powerW) / Math.max(speed, 1), p.maxDriveForceN);
   if (p.tractionControl) drive = Math.min(drive, spareR);
   const brake = vx > 0.1 ? s.brake * p.maxBrakeForceN : 0;
@@ -245,8 +252,8 @@ export function stepCar(p: CarParams, s: CarState, c: Controls, surf: Surface, d
   let fxR = drive - brakeR;
   let useF: number;
   let useR: number;
-  [fxF, fyF, useF] = frictionCircle(fxF, fyF, mu * fzF);
-  [fxR, fyR, useR] = frictionCircle(fxR, fyR, mu * fzR);
+  [fxF, fyF, useF] = frictionCircle(fxF, fyF, muF * fzF);
+  [fxR, fyR, useR] = frictionCircle(fxR, fyR, muR * fzR);
   s.driveForce = Math.max(0, fxR + brakeR);
   s.brakeForce = brakeF + brakeR;
   s.gripUseFront = useF;
