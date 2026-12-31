@@ -100,3 +100,25 @@ export function checkLine(line: Line | null, expect: EngineerExpect, facts: Chec
   if (expect.anyOf && !expect.anyOf.some((w) => text.toLowerCase().includes(w.toLowerCase()))) f.push(`anyOf:${expect.anyOf.join('|')}`);
   return { failures: f };
 }
+
+/** Rival Analyst output checks (programmatic). */
+export function checkRival(
+  out: { predictions: { code: string; pitInLaps: number | null }[]; watch: { code: string; kind: string } | null },
+  expect: import('./scenario').RivalExpect,
+): string[] {
+  const f: string[] = [];
+  const w = out.watch;
+  if (expect.watch === null && w) f.push(`flagged ${w.code} (${w.kind}) but nothing should be flagged`);
+  if (expect.watch && (!w || w.code !== expect.watch.code || w.kind !== expect.watch.kind)) f.push(`watch should be ${expect.watch.code} ${expect.watch.kind}, got ${w ? `${w.code} ${w.kind}` : 'none'}`);
+  for (const r of expect.rivals ?? []) {
+    const p = out.predictions.find((x) => x.code === r.code);
+    if (!p) {
+      f.push(`no prediction for ${r.code}`);
+      continue;
+    }
+    if (r.pitWithin !== undefined && (p.pitInLaps === null || p.pitInLaps > r.pitWithin)) f.push(`${r.code} should box within ${r.pitWithin}, predicted ${p.pitInLaps ?? 'no stop'}`);
+    if (r.noStopBefore !== undefined && p.pitInLaps !== null && p.pitInLaps < r.noStopBefore) f.push(`${r.code} should not box before ${r.noStopBefore} laps, predicted ${p.pitInLaps}`);
+  }
+  for (const code of expect.absent ?? []) if (out.predictions.some((x) => x.code === code)) f.push(`${code} should not be predicted`);
+  return f;
+}

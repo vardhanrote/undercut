@@ -87,14 +87,15 @@ describe('agent tools', () => {
     expect(facts).not.toMatch(/\d\.\d{2,}/); // figures rounded to one decimal
   });
 
-  it('route: strategy events go to the strategist, battles to tyres and energy, contact to nobody', () => {
+  it('route: strategy events go to the strategist, battles to tyres/energy and the rival analyst, contact to nobody', () => {
     const v = view();
     const f = computeFeatures(v);
     expect(route(ev('boxNow', 'urgent'), v, f)).toEqual(['strategist']);
-    expect(route(ev('gapBehind'), v, f)).toEqual(['tyreEnergy']);
+    expect(route(ev('gapBehind'), v, f)).toEqual(['tyreEnergy', 'rivalAnalyst']);
+    expect(route(ev('pitWindow'), v, f)).toEqual(['strategist', 'rivalAnalyst']);
     expect(route(ev('contact', 'urgent'), v, f)).toEqual([]);
-    expect(route(ev('rivalPitted', 'normal', { code: 'VAR', compound: 'hard' }), v, f)).toEqual(['strategist']);
-    expect(route(ev('rivalPitted', 'normal', { code: 'FER', compound: 'hard' }), v, f)).toEqual([]);
+    expect(route(ev('rivalPitted', 'normal', { code: 'VAR', compound: 'hard' }), v, f)).toEqual(['strategist', 'rivalAnalyst']);
+    expect(route(ev('rivalPitted', 'normal', { code: 'FER', compound: 'hard' }), v, f)).toEqual(['rivalAnalyst']);
     expect(route(ev('pitWindow'), view({ lap: 10 }), computeFeatures(view({ lap: 10 })))).toEqual([]);
   });
 
@@ -203,5 +204,6 @@ describe('pit crew graph', () => {
     const out = await buildPitCrew(NO_MODELS).invoke({ event: ev('gapBehind', 'normal', { code: 'OKO', gap: 0.7 }), view: view() });
     expect(out.radio?.source).toBe('basic');
     expect(out.radio?.text).toContain('OKO');
+    expect(out.reports.rivalAnalyst).toBeDefined(); // the rule-based rival model still ran
   });
 });

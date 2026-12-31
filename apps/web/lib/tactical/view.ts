@@ -28,6 +28,9 @@ export const FieldCarSchema = z.object({
   inPit: z.boolean(),
   /** Gap to the player in seconds: negative ahead, positive behind. null if unknown. */
   gapToPlayerS: z.number().nullable(),
+  /** Last and best lap on the timing screen (s), for spotting a rival's pace dropping off. */
+  lastLapS: z.number().nullable().optional(),
+  bestLapS: z.number().nullable().optional(),
 });
 
 export const TacticalViewSchema = z.object({

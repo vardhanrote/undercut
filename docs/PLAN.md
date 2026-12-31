@@ -122,19 +122,20 @@ Agents built on LLMs are too slow to steer a car, so the system works at three s
 
 ### 2.3 The live pit crew (LangGraph.js)
 
-As built in Week 5. The supervisor's routing is **code, not an LLM**: the tactical event decides which specialists to ask (fast, free, testable), and they run **in parallel** (LangGraph `Send`). The Rival Analyst and Driving Coach join in Week 7.
+As built in Weeks 5 and 7. The supervisor's routing is **code, not an LLM**: the tactical event decides which specialists to ask (fast, free, testable), and they run **in parallel** (LangGraph `Send`). The Rival Analyst joined in Week 7; the Driving Coach is next.
 
 ```mermaid
 flowchart TD
   TL["Tactical layer (browser, 2 Hz)\nTriggerEngine -> event"] -->|"POST /api/radio\n(budget check)"| RR["engineerRoute\n(code: event -> specialists)"]
   RR -->|"Send, in parallel"| ST["Strategist\nGemini, 8 s (3 s urgent)"]
   RR -->|"Send, in parallel"| TE["Tyre and Energy\nGroq, 2 s"]
+  RR -->|"Send, in parallel"| RA["Rival Analyst\nGroq, 2 s\n(pit window, rival pitted, battles)"]
   RR -->|"nothing to ask"| ES
   ST --> ES["engineerSpeak\nGroq, 2 s + guard rails"]
   TE --> ES
   ES -->|"SSE: thoughts, radio, done"| RG["Radio Gate (browser)\npriority, de-dup, 2 per lap"]
   RG --> OUT["Radio card + speech"]
-  RA["Rival Analyst (Week 7)"] -.-> ES
+  RA --> ES
   CO["Driving Coach (Week 7)"] -.-> ES
 ```
 
@@ -380,7 +381,8 @@ FastF1 gives the line cars actually drove, not the track edges, so **track width
 |---|---|---|
 | **Engineer radio** (Week 5) | 12 fixed race situations run through the live crew; each line checked in code: box calls and false box calls, car ahead vs behind, unknown or misused driver codes, invented numbers, length, priority. `pnpm --filter @undercut/evals run eval -- --suite engineer` | 100% (12/12 on 30 Dec 2026) |
 | **Strategy scenarios** | 30 scripted, deterministic race situations with known best calls; run in CI with real LLM calls (on a schedule) | ≥ 80% optimal or near-optimal |
-| **Rival prediction** | Predicted rival pit lap vs actual, over 50 simulated races | Report accuracy within ±1 lap |
+| **Rival prediction** | Predicted rival pit lap vs actual, from public timing data only, at the start of every rival lap in headless races. `pnpm --filter @undercut/evals run rival-accuracy` | 89.7% within ±1 lap (744 predictions, 67 stops, 8 races of 15 laps, 31 Dec 2026); 83.9% when the stop is 0 to 2 laps away; no false stops |
+| **Rival Analyst** (Week 7) | 6 fixed situations (undercut threat, overcut chance, fresh tyres, far rival, last lap, pace drop), checked in code. `pnpm --filter @undercut/evals run eval -- --suite rival` | 100% (18/18 on 31 Dec 2026) |
 | **Radio quality** | An LLM judge scores brevity, correctness and usefulness, on a rubric | Tracked over time |
 | **Sensor vs oracle agreement** | The same scenarios in both modes | Report % agreement |
 | **Vision** | mAP@50 on synthetic and real test sets; fps on the i3 laptop | ≥ 10 fps perception, steady 60 fps render on "low" |

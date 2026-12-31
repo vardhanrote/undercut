@@ -78,3 +78,23 @@ export function makeView(over: Partial<TacticalView> = {}): TacticalView {
   };
   return { ...base, ...over };
 }
+
+/** Rival Analyst scenarios: the prediction and watch flag are checked in code. */
+export interface RivalExpect {
+  /** The rival move the analyst must flag, or null for none. */
+  watch: { code: string; kind: 'undercut_threat' | 'overcut_chance' } | null;
+  /** Per-rival expectations: box within N laps, or no stop (null or more than `noStopBefore` laps). */
+  rivals?: { code: string; pitWithin?: number; noStopBefore?: number }[];
+  /** Codes that must not appear in the predictions (not nearby, or not on the timing screen). */
+  absent?: string[];
+}
+
+export interface RivalScenario {
+  id: string;
+  why: string;
+  event: { type: TacticalEventType; priority: Priority; detail?: TacticalEvent['detail'] };
+  view: TacticalView;
+  expect: RivalExpect;
+}
+
+export const defineRivalScenario = (s: RivalScenario) => s;

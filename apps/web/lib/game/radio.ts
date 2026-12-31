@@ -11,7 +11,7 @@ import type { DriveSession } from './session';
 
 /** Mirrors the route's stream events (kept here so the browser never imports lib/agents). */
 interface Thought {
-  agent: 'engineer' | 'strategist' | 'tyreEnergy';
+  agent: 'engineer' | 'strategist' | 'tyreEnergy' | 'rivalAnalyst';
   text: string;
   source: string;
   ms: number;

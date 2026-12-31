@@ -7,5 +7,5 @@ const opt = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
 const env = { ...process.env, EVAL_SUITE: opt('suite', 'engineer'), EVAL_RUNS: opt('runs', '3'), EVAL_ONLY: opt('only', '') };
-const r = spawnSync('vitest', ['run', '--config', 'vitest.eval.config.ts'], { stdio: 'inherit', env, shell: true });
+const r = spawnSync('vitest', ['run', '--config', 'vitest.eval.config.ts', 'src/run.eval.ts'], { stdio: 'inherit', env, shell: true });
 process.exit(r.status ?? 1);

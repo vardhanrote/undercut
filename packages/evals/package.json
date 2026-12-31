@@ -6,6 +6,11 @@
   "scripts": {
     "eval": "node scripts/eval.mjs",
     "test:unit": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "rival-accuracy": "vitest run --config vitest.eval.config.ts src/rivalAccuracy.eval.ts"
+  },
+  "dependencies": {
+    "@undercut/data": "workspace:*",
+    "@undercut/sim": "workspace:*"
   }
 }

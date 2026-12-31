@@ -11,8 +11,9 @@ import { buildPitCrew } from '@/lib/agents/graph';
 import { createGateway, modelName } from '@/lib/agents/models';
 import type { CrewStateType } from '@/lib/agents/state';
 import { computeFeatures } from '@/lib/tactical/features';
-import { checkLine, type Line } from './checks';
-import type { EngineerScenario } from './scenario';
+import { rivalAnalystNode } from '@/lib/agents/rivalAnalyst/node';
+import { checkLine, checkRival, type Line } from './checks';
+import type { EngineerScenario, RivalScenario } from './scenario';
 
 declare global {
   interface ImportMeta {
@@ -21,8 +22,9 @@ declare global {
   }
 }
 
-const SUITES: Record<string, Record<string, { default: EngineerScenario }>> = {
+const SUITES: Record<string, Record<string, { default: EngineerScenario | RivalScenario }>> = {
   engineer: import.meta.glob('../scenarios/engineer/*.ts', { eager: true }),
+  rival: import.meta.glob('../scenarios/rival/*.ts', { eager: true }),
 };
 
 const suite = process.env.EVAL_SUITE ?? 'engineer';
@@ -55,30 +57,54 @@ it(`${suite} eval`, async () => {
 
   for (const s of scenarios) {
     const out: RunResult[] = [];
+    if (suite === 'rival') {
+      const rs = s as RivalScenario;
+      const node = rivalAnalystNode(gw);
+      for (let r = 0; r < runs; r++) {
+        const t0 = Date.now();
+        const state: CrewStateType = {
+          event: { type: rs.event.type, priority: rs.event.priority, key: `${rs.id}-${r}`, at: rs.view.raceTimeS, detail: rs.event.detail ?? {} },
+          view: rs.view,
+          features: computeFeatures(rs.view),
+          consult: [],
+          reports: {},
+          thoughts: [],
+          radio: null,
+        };
+        const res = await node(state, {});
+        const rep = res.reports!.rivalAnalyst!;
+        const text = `${rep.summary} | ${rep.predictions.map((p) => `${p.code}:${p.pitInLaps ?? '-'}`).join(' ')}`;
+        out.push({ text, priority: rep.watch ? `${rep.watch.code} ${rep.watch.kind}` : 'no watch', source: res.thoughts?.[0]?.source ?? 'rules', failures: checkRival(rep, rs.expect), ms: Date.now() - t0 });
+        await pause(400);
+      }
+      results.push({ id: s.id, why: s.why, runs: out });
+      continue;
+    }
+    const es = s as EngineerScenario;
     for (let r = 0; r < runs; r++) {
-      const features = computeFeatures(s.view);
+      const features = computeFeatures(es.view);
       const state: CrewStateType = {
-        event: { type: s.event.type, priority: s.event.priority, key: `${s.id}-${r}`, at: s.view.raceTimeS, detail: s.event.detail ?? {} },
-        view: s.view,
+        event: { type: es.event.type, priority: es.event.priority, key: `${es.id}-${r}`, at: es.view.raceTimeS, detail: es.event.detail ?? {} },
+        view: es.view,
         features,
         consult: [],
-        reports: s.reports ?? {},
+        reports: es.reports ?? {},
         thoughts: [],
         radio: null,
       };
       const t0 = Date.now();
-      const end = s.reports ? { ...state, ...(await engineerSpeak(gw)(state, {})) } : ((await crew.invoke(state)) as CrewStateType);
+      const end = es.reports ? { ...state, ...(await engineerSpeak(gw)(state, {})) } : ((await crew.invoke(state)) as CrewStateType);
       const radio = end.radio ?? null;
       const engineer = (end.thoughts ?? []).filter((t) => t.agent === 'engineer').pop();
       const input = [
-        ...numbersIn(raceFacts(s.view, features)),
-        ...numbersIn(s.event.detail),
+        ...numbersIn(raceFacts(es.view, features)),
+        ...numbersIn(es.event.detail),
         ...numbersIn(end.reports),
-        ...numbersIn([s.view.position, s.view.lap, s.view.totalLaps, s.view.carCount, s.view.pitLossS, s.view.totalLaps - s.view.lap, s.view.totalLaps - s.view.lap + 1]),
+        ...numbersIn([es.view.position, es.view.lap, es.view.totalLaps, es.view.carCount, es.view.pitLossS, es.view.totalLaps - es.view.lap, es.view.totalLaps - es.view.lap + 1]),
       ];
-      const eventCodes = [s.event.detail?.code, s.event.detail?.with].filter((c): c is string => typeof c === 'string');
+      const eventCodes = [es.event.detail?.code, es.event.detail?.with].filter((c): c is string => typeof c === 'string');
       const line: Line | null = radio ? { text: radio.text, priority: radio.priority } : null;
-      const { failures } = checkLine(line, s.expect, { view: s.view, inputNumbers: input, eventCodes });
+      const { failures } = checkLine(line, es.expect, { view: es.view, inputNumbers: input, eventCodes });
       out.push({ text: radio?.text ?? null, priority: radio?.priority ?? null, source: engineer?.source ?? 'rules', failures, ms: Date.now() - t0 });
       await pause(400);
     }

@@ -604,6 +604,8 @@ export class DriveSession {
       stops: c.stops,
       inPit: c.pit !== null,
       gapToPlayerS: c === car ? 0 : c.gapToLeader !== null || c.position === 1 ? (c.gapToLeader ?? 0) - (car.gapToLeader ?? 0) : null,
+      lastLapS: c.timing.lastLapTime,
+      bestLapS: c.timing.bestLapTime,
     }));
     const grip = tyreGrip(car.tyres);
     const ref = this.track.data.reference.lapTimeS;
