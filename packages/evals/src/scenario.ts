@@ -1,3 +1,5 @@
+import type { Penalty } from '@undercut/data/sporting-code';
+import type { CarAtIncident, ContactIncident, Incident } from '@/lib/steward/types';
 import type { Reports } from '@/lib/agents/state';
 import type { Priority, TacticalEvent, TacticalEventType } from '@/lib/tactical/triggers';
 import type { TacticalView } from '@/lib/tactical/view';
@@ -127,4 +129,30 @@ export function monzaLap(over: Record<string, Partial<Corner>> = {}): Corner[] {
     { corner: 'Turn 11', kind: 'medium', lossS: 0.05, brakeEarlyM: 2, minSpeedDeltaKph: -1, exitSpeedDeltaKph: -1 },
   ];
   return base.map((c) => ({ ...c, ...(over[c.corner] ?? {}) }));
+}
+
+/** Steward scenarios: the verdict, who is penalised and the article cited are checked in code. */
+export interface StewardExpect {
+  /** Acceptable verdicts, each with who must be named (null for no further action). */
+  accept: { verdict: Penalty; guilty: string | null }[];
+  /** The ruling must cite at least one of these; retrieval is scored on finding all of them. */
+  articles: string[];
+}
+
+export interface StewardScenario {
+  id: string;
+  why: string;
+  incident: Incident;
+  expect: StewardExpect;
+}
+
+export const defineStewardScenario = (s: StewardScenario) => s;
+
+/** A car at an incident: ordinary unless overridden. */
+export function atIncident(code: string, over: Partial<CarAtIncident> = {}): CarAtIncident {
+  return { code, speedKph: 180, movedTowardM: 0, offTrackBefore: false, positionBefore: 4, positionAfter: 4, speedLossKph: 0, offTrackAfter: false, ...over };
+}
+
+export function contactAt(over: Partial<ContactIncident>): ContactIncident {
+  return { kind: 'contact', id: 'c1', lap: 3, timeS: 300, corner: 'Turn 1', closingKph: 20, layout: 'nose_to_tail', gapAlongM: 5, front: atIncident('FER'), rear: atIncident('YOU', { positionBefore: 5, positionAfter: 5 }), ...over };
 }

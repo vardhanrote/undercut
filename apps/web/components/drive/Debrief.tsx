@@ -1,6 +1,9 @@
 'use client';
 
 import { WhatIf } from './WhatIf';
+import { Stewards } from './Stewards';
+import { withIncidents } from '@/lib/steward/reel';
+import type { Incident } from '@/lib/steward/types';
 import { useEffect, useMemo, useState } from 'react';
 import { tendencies } from '@/lib/coach/profile';
 import { summarise, type CornerSummary, type DebriefSummary } from '@/lib/coach/debrief';
@@ -22,15 +25,17 @@ const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60))
 const lossColour = (s: number) => (s < 0.1 ? 'var(--color-green)' : s < 0.3 ? 'var(--color-yellow)' : 'var(--color-red)');
 
 /** Plays the AI Director's highlights in the 3D scene while it is open. */
-function useReel(session: DriveSession) {
+function useReel(session: DriveSession, incidents: Incident[]) {
   const player = useMemo(() => {
     const rec = session.recorder.build();
-    const reel = highlights(rec, session.teams.map((t) => t.driver.code));
+    const codes = session.teams.map((t) => t.driver.code);
+    const idOf = (code: string) => (code === 'YOU' ? 0 : Math.max(0, codes.indexOf(code)));
+    const reel = withIncidents(highlights(rec, codes), incidents, idOf);
     if (reel.length === 0) return null;
     const p = new ReplayPlayer(rec, reel);
     p.onEnd = () => p.jump(0); // loop the reel
     return p;
-  }, [session]);
+  }, [session, incidents]);
   const [, tick] = useState(0);
   useEffect(() => {
     if (!player) return;
@@ -180,7 +185,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 /** After the flag: the AI Director's replays, the coach's report and the corner-by-corner breakdown. */
 export function Debrief({ session, onClose }: { session: DriveSession; onClose: () => void }) {
-  const player = useReel(session);
+  const incidents = useMemo(() => session.witness.finish(), [session]);
+  const player = useReel(session, incidents);
   const summary = useMemo(
     () => summarise(session.coachedLaps, { track: session.track.data.name, position: session.car.position, carCount: session.race.cars.length, driver: tendencies(session.profile, session.trackId) }),
     [session],
@@ -216,6 +222,9 @@ export function Debrief({ session, onClose }: { session: DriveSession; onClose: 
           ) : (
             <p className="font-timing text-smoke motion-safe:animate-pulse">The coach is going through your laps…</p>
           )}
+        </Section>
+        <Section title="Stewards">
+          <Stewards session={session} incidents={incidents} player={player} />
         </Section>
         <Section title="What if">
           <WhatIf session={session} />
