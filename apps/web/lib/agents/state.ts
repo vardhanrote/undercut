@@ -3,14 +3,18 @@ import type { Features } from '@/lib/tactical/features';
 import type { TacticalEvent } from '@/lib/tactical/triggers';
 import type { TacticalView } from '@/lib/tactical/view';
 import type { StrategistOutput } from './strategist/schema';
+import type { RivalAnalystOutput } from './rivalAnalyst/schema';
+import type { DrivingCoachOutput } from './drivingCoach/schema';
 import type { TyreEnergyOutput } from './tyreEnergy/schema';
 import type { RadioOut, Thought } from './types';
 
-export type Specialist = 'strategist' | 'tyreEnergy';
+export type Specialist = 'strategist' | 'tyreEnergy' | 'rivalAnalyst' | 'drivingCoach';
 
 export interface Reports {
   strategist?: StrategistOutput;
   tyreEnergy?: TyreEnergyOutput;
+  rivalAnalyst?: RivalAnalystOutput;
+  drivingCoach?: DrivingCoachOutput;
 }
 
 export const CrewState = Annotation.Root({

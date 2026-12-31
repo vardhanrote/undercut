@@ -28,6 +28,19 @@ export const FieldCarSchema = z.object({
   inPit: z.boolean(),
   /** Gap to the player in seconds: negative ahead, positive behind. null if unknown. */
   gapToPlayerS: z.number().nullable(),
+  /** Last and best lap on the timing screen (s), for spotting a rival's pace dropping off. */
+  lastLapS: z.number().nullable().optional(),
+  bestLapS: z.number().nullable().optional(),
+});
+
+/** corner_delta: one corner of the player's lap against the reference lap (own telemetry). */
+export const CornerDeltaSchema = z.object({
+  corner: z.string().max(12),
+  kind: z.enum(['slow', 'medium', 'fast']),
+  lossS: z.number(),
+  brakeEarlyM: z.number().nullable(),
+  minSpeedDeltaKph: z.number(),
+  exitSpeedDeltaKph: z.number(),
 });
 
 export const TacticalViewSchema = z.object({
@@ -64,6 +77,10 @@ export const TacticalViewSchema = z.object({
   boxRequested: CompoundSchema.nullable(),
   trackLimitStrikes: z.number().int(),
   field: z.array(FieldCarSchema),
+  /** The player's last completed lap, corner by corner (Driving Coach). */
+  coaching: z.object({ lap: z.number().int(), valid: z.boolean(), corners: z.array(CornerDeltaSchema).max(12) }).nullable().optional(),
+  /** Habits remembered about this driver across laps and visits (driver profile). */
+  driver: z.array(z.string().max(100)).max(3).optional(),
 });
 
 export type TacticalView = z.infer<typeof TacticalViewSchema>;
@@ -89,6 +106,7 @@ export const TacticalEventSchema = z.object({
     'pitOut',
     'start',
     'finish',
+    'driverQuery',
   ]),
   priority: z.enum(['urgent', 'normal', 'info']),
   key: z.string().max(80),

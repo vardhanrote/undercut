@@ -331,7 +331,7 @@ function StartLights({ h }: { h: HudSnapshot }) {
           <p className="mt-2 font-timing text-base text-smoke">
             {h.totalLaps} laps against seven rivals. Arrow keys or WASD to drive, Space for DRS in the zones.
             <br />Q switches the energy mode, hold E for overtake mode within a second of the car ahead.
-            <br />B calls you into the pits (press again to pick the tyre), C changes camera, M toggles sound, R resets the car.
+            <br />B calls you into the pits (press again to pick the tyre), C changes camera, M toggles sound, R resets the car, hold T to talk to the crew.
           </p>
         </div>
       )}
@@ -447,7 +447,7 @@ function Toasts({ h }: { h: HudSnapshot }) {
 }
 
 /** Classification after the player takes the flag. */
-function Results({ h }: { h: HudSnapshot }) {
+function Results({ h, onDebrief }: { h: HudSnapshot; onDebrief?: () => void }) {
   if (!h.results) return null;
   return (
     <div className="absolute inset-0 z-20 flex items-center justify-center bg-asphalt/55 backdrop-blur-[2px]">
@@ -473,13 +473,22 @@ function Results({ h }: { h: HudSnapshot }) {
             </li>
           ))}
         </ol>
-        <p className="bg-asphalt/90 px-4 pb-3 pt-1 text-right font-timing text-xs text-smoke">Last column: best lap</p>
+        <div className="flex items-center justify-between bg-asphalt/90 px-4 pb-3 pt-1">
+          {onDebrief ? (
+            <button type="button" onClick={onDebrief} className="speed-cut bg-red py-2 pl-4 pr-7 font-timing text-paper hover:bg-red-deep">
+              Watch the debrief
+            </button>
+          ) : (
+            <span />
+          )}
+          <span className="font-timing text-xs text-smoke">Last column: best lap</span>
+        </div>
       </section>
     </div>
   );
 }
 
-export function Hud({ session }: { session: DriveSession }) {
+export function Hud({ session, onDebrief, debriefOpen }: { session: DriveSession; onDebrief?: () => void; debriefOpen?: boolean }) {
   const h = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   return (
     <>
@@ -493,7 +502,7 @@ export function Hud({ session }: { session: DriveSession }) {
       <CameraChip h={h} />
       <PitPanel h={h} />
       <Dash h={h} />
-      <Results h={h} />
+      {!debriefOpen && <Results h={h} onDebrief={onDebrief} />}
     </>
   );
 }

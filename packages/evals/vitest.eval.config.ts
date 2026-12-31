@@ -11,7 +11,7 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 export default defineConfig({
   resolve: { alias: { '@': web } },
   test: {
-    include: ['src/run.eval.ts'],
+    include: ['src/*.eval.ts'],
     testTimeout: 10 * 60_000,
     fileParallelism: false,
     reporters: ['default'],

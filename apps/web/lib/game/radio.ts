@@ -1,4 +1,5 @@
 import { speedOf } from '@undercut/sim';
+import { coachingDue } from '@/lib/coach/corners';
 import { basicLine } from '@/lib/tactical/basicEngineer';
 import { RadioGate, type RadioMessage } from '@/lib/tactical/radioGate';
 import { TriggerEngine, type TacticalEvent } from '@/lib/tactical/triggers';
@@ -11,7 +12,7 @@ import type { DriveSession } from './session';
 
 /** Mirrors the route's stream events (kept here so the browser never imports lib/agents). */
 interface Thought {
-  agent: 'engineer' | 'strategist' | 'tyreEnergy';
+  agent: 'engineer' | 'strategist' | 'tyreEnergy' | 'rivalAnalyst' | 'drivingCoach';
   text: string;
   source: string;
   ms: number;
@@ -43,7 +44,7 @@ const MAX_IN_FLIGHT = 2;
 /** How long to wait for the crew before the basic engineer speaks instead (ms). */
 const WAIT_MS = { urgent: 2500, normal: 9000, info: 4000 } as const;
 
-function sessionId(): string {
+export function sessionId(): string {
   try {
     const saved = sessionStorage.getItem('undercut.session');
     if (saved) return saved;
@@ -138,8 +139,8 @@ export class RadioController {
       const line = basicLine(e, v, f);
       if (line) this.offer({ id: `${e.key}-basic`, text: line.text, priority: line.priority, key: e.key, createdAt: this.now(), source: 'basic' });
     };
-    const routineLap = e.type === 'lap' && Number(e.detail.lap) % 2 === 1 && !f.pitWindowOpen && !f.cliffSoon;
-    const ask = this.state.mode !== 'basic' && !LOCAL.has(e.type) && !routineLap && (this.inFlight < MAX_IN_FLIGHT || e.priority === 'urgent');
+    const routineLap = e.type === 'lap' && Number(e.detail.lap) % 2 === 1 && !f.pitWindowOpen && !f.cliffSoon && !coachingDue(v);
+    const ask = this.state.mode !== 'basic' && !LOCAL.has(e.type) && !routineLap && (this.inFlight < MAX_IN_FLIGHT || e.priority === 'urgent' || e.type === 'driverQuery');
     if (!ask) {
       fallback();
       return;
@@ -149,7 +150,7 @@ export class RadioController {
       .then((spoke) => {
         if (!spoke && !this.resolved.has(e.key)) {
           // The crew chose silence: nothing to say. Only urgent events still get a line.
-          if (e.priority === 'urgent') fallback();
+          if (e.priority === 'urgent' || e.type === 'driverQuery') fallback();
           else this.resolved.add(e.key);
         }
       })

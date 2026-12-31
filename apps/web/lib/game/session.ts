@@ -10,6 +10,7 @@ import {
   RivalDriver,
   SIM_DT,
   Track,
+  buildSpeedProfile,
   speedOf,
   type CarState,
   type Compound,
@@ -23,11 +24,24 @@ import { BattleTracker, MiniSectors, type MiniState } from './broadcast';
 import { KeyboardInput } from './input';
 import { DEFAULT_LAPS, WEAR_SCALE } from './constants';
 import { RivalPitWall, observedWearPerLap } from './pitwall';
-import type { Incident } from '@/lib/tactical/triggers';
+import type { DriverQuestion, Incident } from '@/lib/tactical/triggers';
 import type { LiveryCandidate } from '@/lib/vision/estimate';
 import type { Perception } from '@/lib/vision/perception';
 import { SensorScore } from '@/lib/vision/score';
 import type { FieldCar, TacticalView } from '@/lib/tactical/view';
+import { cornerDeltas, cornerZones, type CornerDelta, type CornerZone, type LapTrace } from '@/lib/coach/corners';
+import { LapRecorder } from '@/lib/coach/recorder';
+import { clearProfile, emptyProfile, loadProfile, saveProfile, tendencies, updateProfile, type DriverProfile } from '@/lib/coach/profile';
+import { ReplayRecorder, type Replay } from '@/lib/replay/recorder';
+import type { ReplayPlayer } from '@/lib/replay/player';
+
+/** One of the player's laps, as the coach and the debrief see it. */
+export interface CoachedLap {
+  lap: number;
+  timeS: number;
+  valid: boolean;
+  corners: CornerDelta[];
+}
 
 export type Phase = 'ready' | 'lights' | 'racing' | 'finished';
 export type SectorState = 'overall' | 'personal' | 'slower' | 'live' | 'idle';
@@ -175,8 +189,8 @@ export class DriveSession {
   perception: Perception | null = null;
   /** Scores sensor mode against the truth while perception runs. */
   sensorScore = new SensorScore();
-  /** Extra key handler for UI that lives outside the session (the vision toggle). */
-  onUiKey: ((code: string) => void) | null = null;
+  /** Key handlers for UI that lives outside the session (vision toggle, talk menu). */
+  private uiKeys = new Set<(code: string) => void>();
   /** Dev/testing only: when set, replaces keyboard input (e.g. an AutoDriver autopilot). */
   controlOverride: (() => Controls) | null = null;
   /** The field, player first (car id = index). */
@@ -209,6 +223,19 @@ export class DriveSession {
   private readonly minis: MiniSectors;
   private readonly battles: BattleTracker;
   private lastPos = new Map<number, number>();
+  /** Driving Coach: braking zones, the reference speed and the player's recorded laps. */
+  readonly zones: CornerZone[];
+  readonly referenceSpeed: Float64Array;
+  private readonly lapRecorder: LapRecorder;
+  readonly coachedLaps: CoachedLap[] = [];
+  /** The player's fastest clean lap trace, for the debrief map. */
+  bestTrace: LapTrace | null = null;
+  /** Long-term memory of this driver (localStorage). */
+  profile: DriverProfile = loadProfile();
+  /** Everything needed to replay the race afterwards (AI Director highlights). */
+  readonly recorder: ReplayRecorder;
+  /** Set while the debrief plays a replay: the scene shows the recording, the sim is paused. */
+  replay: ReplayPlayer | null = null;
   private moved = new Map<number, { dir: 'up' | 'down'; until: number }>();
 
   constructor(
@@ -231,6 +258,10 @@ export class DriveSession {
     this.rivals = this.race.cars.map((c) => (c.id === 0 ? null : new RivalDriver(this.track, c.params, { pace: this.teams[c.id]!.pace })));
     this.minis = new MiniSectors(this.track.length);
     this.battles = new BattleTracker(this.track.data.reference.lapTimeS);
+    this.referenceSpeed = buildSpeedProfile(this.track, this.race.cars[0]!.params);
+    this.zones = cornerZones(this.track, this.referenceSpeed);
+    this.lapRecorder = new LapRecorder(this.track.n, this.track.step);
+    this.recorder = new ReplayRecorder(this.race.cars.length);
     this.prev = this.race.cars.map(({ state: s }) => ({ x: s.x, y: s.y, z: s.z, heading: s.heading }));
     this.snapshot = this.buildSnapshot();
     this.input.onFirstInput = () => this.startLights();
@@ -238,8 +269,32 @@ export class DriveSession {
       if (code === 'KeyR' && this.phase === 'racing') this.resetToTrack();
       if (code === 'KeyC') this.cycleCamera();
       if (code === 'KeyB') this.cycleBox();
-      this.onUiKey?.(code);
+      this.uiKeys.forEach((fn) => fn(code));
     };
+  }
+
+  /** Listen to key presses from UI outside the session; returns the unsubscribe. */
+  onUiKey(fn: (code: string) => void) {
+    this.uiKeys.add(fn);
+    return () => void this.uiKeys.delete(fn);
+  }
+
+  /** Show a replay in the scene (the sim stays paused); null returns to the live race. */
+  setReplay(p: ReplayPlayer | null) {
+    this.replay = p;
+    this.cameraCut = true;
+  }
+
+  /** Clear the long-term driver profile ("Forget my driving"). */
+  forgetDriver() {
+    clearProfile();
+    this.profile = emptyProfile();
+  }
+
+  /** The driver asks the crew a question (push-to-talk menu): answered over the radio. */
+  askCrew(q: DriverQuestion) {
+    if (this.phase !== 'racing') return;
+    this.incidents.push({ type: 'driverQuery', q });
   }
 
   get car() {
@@ -334,6 +389,10 @@ export class DriveSession {
   /** Advance by real elapsed time (seconds). */
   update(dt: number) {
     const frame = Math.min(dt, 0.1); // a stalled tab must not fast-forward the race
+    if (this.replay) {
+      this.replay.advance(frame);
+      return;
+    }
     if (this.phase === 'lights') {
       this.lightsClock += frame;
       if (this.lightsClock >= this.lightsOutAt) {
@@ -365,6 +424,11 @@ export class DriveSession {
       });
       this.race.step(inputs);
       for (const e of this.race.events) this.onEvent(e);
+      if (go) {
+        const trace = this.lapRecorder.sample(this.car, this.race.time);
+        if (trace) this.onPlayerLap(trace);
+        this.recorder.sample(this.race, this.race.time - this.startTime);
+      }
       for (const c of this.race.cars) {
         if (c.timing.lap !== this.lapSeen[c.id]) {
           this.lapSeen[c.id] = c.timing.lap;
@@ -384,8 +448,19 @@ export class DriveSession {
     }
   }
 
+  /** The coach's look at a finished lap: corner deltas, the profile and the best trace. */
+  private onPlayerLap(trace: LapTrace) {
+    const corners = cornerDeltas(trace, this.zones, this.track.length);
+    this.coachedLaps.push({ lap: trace.lap, timeS: trace.timeS, valid: trace.valid, corners });
+    if (!trace.valid) return;
+    if (!this.bestTrace || trace.timeS < this.bestTrace.timeS) this.bestTrace = trace;
+    this.profile = updateProfile(this.profile, this.trackId, corners);
+    saveProfile(this.profile);
+  }
+
   /** A car's pose interpolated between the last two sim steps, for smooth rendering. */
   pose(id = 0): Pose {
+    if (this.replay) return this.replay.pose(id);
     const s = this.race.cars[id]!.state;
     const prev = this.prev[id]!;
     const t = this.acc / SIM_DT;
@@ -604,6 +679,8 @@ export class DriveSession {
       stops: c.stops,
       inPit: c.pit !== null,
       gapToPlayerS: c === car ? 0 : c.gapToLeader !== null || c.position === 1 ? (c.gapToLeader ?? 0) - (car.gapToLeader ?? 0) : null,
+      lastLapS: c.timing.lastLapTime,
+      bestLapS: c.timing.bestLapTime,
     }));
     const grip = tyreGrip(car.tyres);
     const ref = this.track.data.reference.lapTimeS;
@@ -638,7 +715,14 @@ export class DriveSession {
       boxRequested: this.boxRequest,
       trackLimitStrikes: tm.trackLimitStrikes,
       field,
+      coaching: this.lastCoaching(),
+      driver: tendencies(this.profile, this.trackId),
     };
+  }
+
+  private lastCoaching(): TacticalView['coaching'] {
+    const l = this.coachedLaps[this.coachedLaps.length - 1];
+    return l ? { lap: l.lap, valid: l.valid, corners: l.corners } : null;
   }
 
   /**

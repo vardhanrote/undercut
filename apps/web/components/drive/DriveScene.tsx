@@ -7,6 +7,7 @@ import { AutoDriver } from '@undercut/sim';
 import { buildLayout, type Layout, type Quality, type TimeOfDay } from '@undercut/trackside';
 import { buildVenue } from '@undercut/trackside/three';
 import { CameraRig } from '@/lib/game/camera';
+import { DirectorCamera } from '@/lib/replay/camera';
 import type { DriveSession } from '@/lib/game/session';
 import { Cars } from './Cars';
 import { SensorCams } from './SensorCams';
@@ -64,11 +65,20 @@ function DevFrameHook({ session }: { session: DriveSession }) {
 function Simulation({ session }: { session: DriveSession }) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const rig = useMemo(() => new CameraRig(), []);
+  const director = useMemo(() => new DirectorCamera(session.track), [session]);
   const first = useRef(true);
   const wasGrid = useRef(false);
 
   useFrame((_, dt) => {
     session.update(dt);
+    const replay = session.replay;
+    if (replay) {
+      const shot = replay.shot;
+      if (shot) director.update(camera, shot, session.pose(shot.car), dt, replay.cut);
+      replay.cut = false;
+      first.current = true; // cut back cleanly when the replay ends
+      return;
+    }
     const grid = session.phase === 'ready';
     // Cut (don't ease) whenever the shot changes between the grid camera and the driver's.
     const cut = first.current || session.cameraCut || grid !== wasGrid.current;

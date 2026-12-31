@@ -33,7 +33,7 @@
 1. **Land** on the page and pick a circuit (rebuilt from FastF1 position data) and a mode.
 2. **Drive** a 10-lap race against 7 AI rivals with tyre wear, fuel, and 2026-style energy rules (harvest / deploy / overtake boost).
 3. **Hear the radio**, e.g. *"Gap behind 0.7, he's quicker through 9 and 10. Harvest on the back straight, full deploy out of the hairpin. Box this lap, box."*
-4. **Talk back** with push-to-talk on the **V** key: *"What's the gap to P2?"* / *"Can we go to the end on these tyres?"*
+4. **Talk back** with push-to-talk on the **T** key (hold and speak; tap for a question menu): *"What's the gap to P2?"* / *"Can we go to the end on these tyres?"*
 5. **Watch the live pit-wall panel**: what each agent is thinking, the vision overlay, strategy predictions.
 6. **Debrief**: a corner-by-corner coaching replay, "what if you'd pitted on lap 4" re-runs, and a steward agent ruling on any contact.
 7. **Garage**: describe a handling problem and watch the Setup Engineer agent run experiments and find a faster setup.
@@ -122,20 +122,22 @@ Agents built on LLMs are too slow to steer a car, so the system works at three s
 
 ### 2.3 The live pit crew (LangGraph.js)
 
-As built in Week 5. The supervisor's routing is **code, not an LLM**: the tactical event decides which specialists to ask (fast, free, testable), and they run **in parallel** (LangGraph `Send`). The Rival Analyst and Driving Coach join in Week 7.
+As built in Weeks 5 and 7. The supervisor's routing is **code, not an LLM**: the tactical event decides which specialists to ask (fast, free, testable), and they run **in parallel** (LangGraph `Send`). The Rival Analyst and the Driving Coach joined in Week 7, and the driver can now talk to the crew (hold T and speak, or tap T and press 1 to 4).
 
 ```mermaid
 flowchart TD
-  TL["Tactical layer (browser, 2 Hz)\nTriggerEngine -> event"] -->|"POST /api/radio\n(budget check)"| RR["engineerRoute\n(code: event -> specialists)"]
+  TL["Tactical layer (browser, 2 Hz)\nTriggerEngine -> event\n(incl. driver questions)"] -->|"POST /api/radio\n(budget check)"| RR["engineerRoute\n(code: event -> specialists)"]
   RR -->|"Send, in parallel"| ST["Strategist\nGemini, 8 s (3 s urgent)"]
   RR -->|"Send, in parallel"| TE["Tyre and Energy\nGroq, 2 s"]
+  RR -->|"Send, in parallel"| RA["Rival Analyst\nGroq, 2 s\n(pit window, rival pitted, battles)"]
+  RR -->|"Send, in parallel"| CO["Driving Coach\nGroq, 2 s\n(each clean lap, 'my driving?')"]
   RR -->|"nothing to ask"| ES
   ST --> ES["engineerSpeak\nGroq, 2 s + guard rails"]
   TE --> ES
   ES -->|"SSE: thoughts, radio, done"| RG["Radio Gate (browser)\npriority, de-dup, 2 per lap"]
   RG --> OUT["Radio card + speech"]
-  RA["Rival Analyst (Week 7)"] -.-> ES
-  CO["Driving Coach (Week 7)"] -.-> ES
+  RA --> ES
+  CO --> ES
 ```
 
 **How it stays up on free tiers** (each step falls back to the next):
@@ -182,7 +184,16 @@ flowchart LR
 - **Budget:** at most 12 experiments. The headless sim simulates 5 laps in about 1 to 2 seconds inside a Vercel function.
 - The critic needs an improvement **bigger than lap-to-lap noise** (measured across seeds) before keeping a change. Rigour like this impresses reviewers.
 
+**As built in Week 7: Driving Coach, driver profile, talk to the crew.**
+- The game records the player's own telemetry (speed, throttle, brake) at every 2 m of the lap (`lib/coach/recorder.ts`). The **reference lap** is the car's limit speed at every point (`buildSpeedProfile`), so it exists for every track and car without recording anyone. Braking zones come from the track's corners plus that profile: a chicane is one zone, flat-out kinks are skipped (Monza: 7 zones, Bahrain: 9).
+- `corner_delta` per zone: time lost, brake point against the reference (metres early or late), apex and exit speed. The rule-based coach turns the worst corner into one tip: brake later (asks for about 60% of the gap, never all of it), brake earlier (running deep), carry speed, or power on earlier. The model words the tip and may link it to a known habit; the corner, the fix and the amount stay the rules' (the eval caught a model choosing the wrong fix 2 times in 18).
+- **Driver profile** (long-term memory): running averages per kind of corner (slow, medium, fast) and per corner of each track, kept in the visitor's own browser (localStorage, nothing on a server; "Forget my driving" in the debrief clears it). After 3 clean laps it gives the crew up to three habits ("Brakes early in slow corners (about 20 m)").
+- **Talk to the crew**: T opens four questions (gaps, tyres, box, my driving); the answer comes over the radio from the specialist who knows (the strategist for box, the coach for driving), and the crew always answers a question, even when it would otherwise stay quiet. **Hold T and speak**: the clip (at most 6 s, Opus) goes to `/api/voice`, which passes it to **Groq Whisper** (`whisper-large-v3-turbo`, the same free Groq key; never stored) with a racing-words hint, and keyword rules map the transcript to one of the four questions (about 0.3 s; anything else gets "Didn't catch that"). Each call counts against the visitor's crew budget.
+
 ### 2.5 Debrief agents (after the race)
+
+**As built in Week 7:** "Watch the debrief" on the results screen. The **AI Director** (rule-based, `lib/replay/director.ts`) scores the 10 Hz race recording (about 4 MB for 15 laps): overtakes (the player's count double), contact, the winner's finish, and close battles, weighted by gap, place and whether the player is in them. It picks up to 6 non-overlapping 10 s highlights and cuts each one between broadcast cameras (a long-lens trackside camera planted ahead of the car, chase, helicopter, onboard), replayed in the 3D scene. Beside it: the **debrief coach**'s report (Gemini, 8 s, rule-based fallback; guard rails drop any report that names a corner that isn't there), a map with each braking zone coloured by time lost per clean lap, every lap time, and what the crew remembers. Still to build: the What-If re-runs and the Steward.
+
 - **Lap Coach:** splits your lap into corners (using track metadata), compares it with the AI reference lap, then writes a coaching report and an **annotated 2D replay** (your line vs the ideal line, braking markers).
 - **What-If Engine:** the strategist re-runs the race from any lap with a different decision (deterministic replay plus the alternative), e.g. "Pitting on lap 4 would have finished P3, not P5."
 - **Steward:** on contact or repeated track limits, it looks up the game's own short **sporting code** (written by us, searched with RAG) plus vision evidence frames, then gives a ruling and its reasoning.
@@ -378,9 +389,11 @@ FastF1 gives the line cars actually drove, not the track edges, so **track width
 
 | Eval | How | Target |
 |---|---|---|
-| **Engineer radio** (Week 5) | 12 fixed race situations run through the live crew; each line checked in code: box calls and false box calls, car ahead vs behind, unknown or misused driver codes, invented numbers, length, priority. `pnpm --filter @undercut/evals run eval -- --suite engineer` | 100% (12/12 on 30 Dec 2026) |
+| **Engineer radio** (Weeks 5 and 7) | 15 fixed race situations (Week 7 added a coaching tip and two driver questions) run through the live crew; each line checked in code: box calls and false box calls, car ahead vs behind, unknown or misused driver codes, invented numbers, length, priority. `pnpm --filter @undercut/evals run eval -- --suite engineer` | 100% (45/45 on 31 Dec 2026; 12/12 on 30 Dec) |
 | **Strategy scenarios** | 30 scripted, deterministic race situations with known best calls; run in CI with real LLM calls (on a schedule) | ≥ 80% optimal or near-optimal |
-| **Rival prediction** | Predicted rival pit lap vs actual, over 50 simulated races | Report accuracy within ±1 lap |
+| **Rival prediction** | Predicted rival pit lap vs actual, from public timing data only, at the start of every rival lap in headless races. `pnpm --filter @undercut/evals run rival-accuracy` | 89.7% within ±1 lap (744 predictions, 67 stops, 8 races of 15 laps, 31 Dec 2026); 83.9% when the stop is 0 to 2 laps away; no false stops |
+| **Driving Coach** (Week 7) | 6 fixed laps (braking early, running deep, slow apex, slow exit, clean lap, two corners losing time), checked in code: corner, fix, amount, the line names the corner, 15 words. `pnpm --filter @undercut/evals run eval -- --suite coach` | 100% (18/18 on 31 Dec 2026, prompt V2) |
+| **Rival Analyst** (Week 7) | 6 fixed situations (undercut threat, overcut chance, fresh tyres, far rival, last lap, pace drop), checked in code. `pnpm --filter @undercut/evals run eval -- --suite rival` | 100% (18/18 on 31 Dec 2026) |
 | **Radio quality** | An LLM judge scores brevity, correctness and usefulness, on a rubric | Tracked over time |
 | **Sensor vs oracle agreement** | The same scenarios in both modes | Report % agreement |
 | **Vision** | mAP@50 on synthetic and real test sets; fps on the i3 laptop | ≥ 10 fps perception, steady 60 fps render on "low" |
@@ -432,7 +445,7 @@ The higher visual bar adds about 2 weeks.
 | 8 | Garage Setup Engineer (animated car), What-If Engine, pit-wall view | Watch the agent tune the car by itself |
 | 9 | Steward with RAG, Broadcast Lab, eval suite in CI, Engineering page | Rule on an incident; detect cars in a real clip |
 | 10 | Performance pass on your laptop, polish, **cinematic video rendered at Ultra**, README, blog post | Launch |
-| | **Progress:** weeks 1 to 5 are live (Week 5 added pit stops and 5/10/15-lap races so strategy matters). Week 6 is on `week-6/vision`: models trained on Kaggle, two sensor cameras sharing one inference, worker, tracker, camera gaps, track-seg excursions, the vision panel (V) and the cameras/true-data switch with a live agreement score. Real-time fps on the owner's laptop is still to measure. | |
+| | **Progress:** weeks 1 to 6 are live (Week 6: models trained on Kaggle, two sensor cameras sharing one inference, worker, tracker, camera gaps, track-seg excursions, the vision panel (V) and the cameras/true-data switch; real-time fps on the owner's laptop is still to measure). Week 7 is on `week-7/crew`: Rival Analyst, Driving Coach, driver profile, talk-to-the-crew menu, debrief with AI Director replays and the debrief coach. Push-to-talk speech goes through Groq Whisper. | |
 | Stretch | Race Replay Lab on OpenF1: the Shadow Pit Wall predicts real teams' pit stops from past races | |
 
 ---

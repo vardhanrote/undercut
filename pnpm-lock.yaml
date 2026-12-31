@@ -319,7 +319,14 @@ importers:
 
   packages/data: {}
 
-  packages/evals: {}
+  packages/evals:
+    dependencies:
+      '@undercut/data':
+        specifier: workspace:*
+        version: link:../data
+      '@undercut/sim':
+        specifier: workspace:*
+        version: link:../sim
 
   packages/sim:
     dependencies:
