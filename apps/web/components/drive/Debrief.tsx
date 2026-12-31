@@ -1,5 +1,6 @@
 'use client';
 
+import { WhatIf } from './WhatIf';
 import { useEffect, useMemo, useState } from 'react';
 import { tendencies } from '@/lib/coach/profile';
 import { summarise, type CornerSummary, type DebriefSummary } from '@/lib/coach/debrief';
@@ -215,6 +216,9 @@ export function Debrief({ session, onClose }: { session: DriveSession; onClose: 
           ) : (
             <p className="font-timing text-smoke motion-safe:animate-pulse">The coach is going through your laps…</p>
           )}
+        </Section>
+        <Section title="What if">
+          <WhatIf session={session} />
         </Section>
         {summary.cleanLaps > 0 && (
           <Section title="Where the time went">
