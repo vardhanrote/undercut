@@ -8,7 +8,8 @@ import type { DrivingCoachOutput } from './drivingCoach/schema';
 import type { TyreEnergyOutput } from './tyreEnergy/schema';
 import type { RadioOut, Thought } from './types';
 
-export type Specialist = 'strategist' | 'tyreEnergy' | 'rivalAnalyst' | 'drivingCoach';
+import type { Specialist } from '@/lib/tactical/route';
+export type { Specialist };
 
 export interface Reports {
   strategist?: StrategistOutput;

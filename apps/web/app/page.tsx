@@ -31,6 +31,10 @@ export default function Home() {
       </section>
 
       <footer className="mx-auto max-w-[1440px] px-6 pb-12 font-timing text-sm text-smoke md:px-12">
+        <a href="/engineering" className="text-signal underline underline-offset-4 hover:text-red">How it works</a>
+        {' · '}
+        <a href="/lab" className="text-signal underline underline-offset-4 hover:text-red">Broadcast Lab</a>
+        <br />
         Circuit geometry and telemetry from OpenF1 and MultiViewer. UNDERCUT is an independent open-source
         project and is not affiliated with Formula 1 or the FIA.
       </footer>

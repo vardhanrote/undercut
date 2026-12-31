@@ -27,6 +27,12 @@ export function SelectHeader({ step }: { step: 0 | 1 }) {
         >
           Broadcast Lab
         </Link>
+        <Link
+          href="/engineering"
+          className="font-timing text-sm text-signal underline-offset-4 hover:text-red hover:underline md:text-base"
+        >
+          Engineering
+        </Link>
         <ol className="flex items-center gap-1 font-timing text-sm md:text-base" aria-label="Steps">
           {STEPS.map((label, i) => (
             <li
