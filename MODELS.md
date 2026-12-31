@@ -11,4 +11,14 @@ Every model shipped in `apps/web/public/models/`. Never edit an `.onnx` by hand:
 **Notes**
 - Laptop: the owner's i3-5005U with HD 5500 (no WebGPU), measured with the dev bench at `/dev/vision` on 40 held-out test frames, model only (no game running alongside).
 - We ship full precision. The 8-bit (dynamic quantisation) versions are a quarter of the size (2.9 MB and 3.2 MB) with the same accuracy, but they ran about 45% *slower* in browser WebAssembly (275 ms and 373 ms), so they stay in `tools/vision-py/runs/` only.
-- Two threads need cross-origin isolation (COOP/COEP headers). Both models together come to about 2.8 Hz, so the runner schedules car-det at about 5 Hz and track-seg at 1 to 2 Hz.
+- Two threads need cross-origin isolation (COOP/COEP headers, sent on `/drive/*`). Both models together come to about 2.8 Hz, so the runner runs car-det on every frame and track-seg on every third.
+
+**In the race** (`components/drive/SensorCams.tsx`, `lib/vision/`)
+- The car has two sensor cameras, front and rear-facing. Both render at 320 x 160 and are stacked into one 320 x 320 input, so one car-det run covers both views.
+- Distance comes from box height with per-camera calibration (`lib/vision/sensors.ts`): measured against true positions on 31 Dec 2026, over 790 tracked boxes at Monza.
+- First in-race run (autopilot, Monza, stepped sim):
+  - car-det took 170 to 190 ms per frame.
+  - Cameras saw a car on that side in 96% of looks where a real car was within 1 s.
+  - Cars were named right 90% of the time (livery colour, one car per code).
+  - Gap error was 0.16 s mean absolute.
+- Real-time fps with vision on still has to be measured on the owner's laptop. The built-in browser pane is throttled to 1 fps when the app window is in the background, so it can't be used for this.

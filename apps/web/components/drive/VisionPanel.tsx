@@ -181,7 +181,7 @@ function Feed({
     snap.status === 'loading' ? 'Loading models…' : snap.status === 'error' ? `Vision failed: ${snap.error ?? 'unknown error'}` : `${snap.hz.toFixed(1)} Hz · ${Math.round(snap.detMs)} ms`;
 
   return (
-    <section aria-label="Sensor feed" className="fixed bottom-[120px] left-[256px] w-[208px] md:left-[268px] bg-asphalt/90 p-2 text-signal backdrop-blur">
+    <section aria-label="Sensor feed" className="fixed bottom-[120px] left-[268px] hidden w-[208px] md:block bg-asphalt/90 p-2 text-signal backdrop-blur">
       <div className="mb-1.5 flex items-baseline justify-between font-timing text-sm">
         <span className="font-semibold">Car cameras</span>
         <span className="font-mono text-xs tabular-nums text-smoke">{status}</span>

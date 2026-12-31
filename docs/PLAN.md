@@ -201,6 +201,13 @@ flowchart LR
 
 **Metrics to publish:** detection accuracy (mAP@50) on synthetic vs real test sets, frame rate on your laptop, how far vision-estimated gaps are from the true gaps, and how often sensor-mode and oracle-mode agents agree.
 
+**As built in Week 6:**
+- **Sensor cameras.** Two cameras, front (just ahead of the nose) and rear-facing (behind the wing), render at 320 x 160 each and are stacked into one 320 x 320 detector input. One inference covers both views.
+- **Per-camera distance calibration.** Distances are calibrated separately for each camera.
+- **Track-seg.** It runs on every third frame. When the ground just ahead of the nose is mostly run-off or grass for two runs in a row, that counts as an excursion. In sensor mode these replace race control's track-limit strikes.
+- **Sensor mode inputs.** In sensor mode the crew's car ahead and car behind come from the cameras. The timing screen is used only beyond camera range (about 120 m); a car the cameras miss inside that range is unknown to the crew.
+- **Live scoring.** An oracle trigger engine runs alongside the sensor one. `SensorScore` reports gap error, how often the cameras saw a car, naming accuracy, and event agreement, live in the vision panel.
+
 ### 2.7 Data pipeline (all free)
 
 | Source | Used for | How |
@@ -425,7 +432,7 @@ The higher visual bar adds about 2 weeks.
 | 8 | Garage Setup Engineer (animated car), What-If Engine, pit-wall view | Watch the agent tune the car by itself |
 | 9 | Steward with RAG, Broadcast Lab, eval suite in CI, Engineering page | Rule on an incident; detect cars in a real clip |
 | 10 | Performance pass on your laptop, polish, **cinematic video rendered at Ultra**, README, blog post | Launch |
-| | **Progress:** weeks 1 to 4 are live. Week 5 is on the `week-5/pit-crew` branch (preview deploys), with pit stops and 5/10/15-lap races added so strategy matters. | |
+| | **Progress:** weeks 1 to 5 are live (Week 5 added pit stops and 5/10/15-lap races so strategy matters). Week 6 is on `week-6/vision`: models trained on Kaggle, two sensor cameras sharing one inference, worker, tracker, camera gaps, track-seg excursions, the vision panel (V) and the cameras/true-data switch with a live agreement score. Real-time fps on the owner's laptop is still to measure. | |
 | Stretch | Race Replay Lab on OpenF1: the Shadow Pit Wall predicts real teams' pit stops from past races | |
 
 ---
