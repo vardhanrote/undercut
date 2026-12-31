@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node scripts/copy-gpu-benchmarks.mjs && next dev",
-    "build": "node scripts/copy-gpu-benchmarks.mjs && next build",
+    "dev": "node scripts/copy-gpu-benchmarks.mjs && node scripts/copy-ort.mjs && next dev",
+    "build": "node scripts/copy-gpu-benchmarks.mjs && node scripts/copy-ort.mjs && next build",
     "start": "next start",
     "lint": "eslint",
     "test:unit": "vitest run",
@@ -29,6 +29,7 @@
     "detect-gpu": "^5.0.70",
     "motion": "^15.0.3",
     "next": "16.5.3",
+    "onnxruntime-web": "^1.31.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "^0.188.0",

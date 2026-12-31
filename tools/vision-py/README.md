@@ -51,8 +51,9 @@ Each training run:
 
 ## 4. Bring the models back
 
-Unzip into `tools/vision-py/runs/synth-v1/` and tell Claude. It copies `car-det.onnx` and `track-seg.onnx`
-into `apps/web/public/models/`, records the scores in `MODELS.md`, and benchmarks them in the browser.
+Unzip into `tools/vision-py/runs/synth-v1/` and tell Claude. It copies the full-precision
+`*.fp32.onnx` files into `apps/web/public/models/` (the 8-bit ones are smaller but slower in browser
+WebAssembly), records the scores in `MODELS.md`, and benchmarks them in the browser.
 (`.onnx` files are protected from hand edits: retrain instead.)
 
 ## Licences
