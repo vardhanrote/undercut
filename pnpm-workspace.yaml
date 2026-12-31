@@ -5,6 +5,7 @@ packages:
 allowBuilds:
   sharp: false
   unrs-resolver: false
+  protobufjs: false # only a postinstall version check; onnxruntime-web works without it
 
 minimumReleaseAgeExclude:
   - '@langfuse/core@6.3.0'

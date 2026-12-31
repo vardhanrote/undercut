@@ -24,6 +24,9 @@ import { KeyboardInput } from './input';
 import { DEFAULT_LAPS, WEAR_SCALE } from './constants';
 import { RivalPitWall, observedWearPerLap } from './pitwall';
 import type { Incident } from '@/lib/tactical/triggers';
+import type { LiveryCandidate } from '@/lib/vision/estimate';
+import type { Perception } from '@/lib/vision/perception';
+import { SensorScore } from '@/lib/vision/score';
 import type { FieldCar, TacticalView } from '@/lib/tactical/view';
 
 export type Phase = 'ready' | 'lights' | 'racing' | 'finished';
@@ -163,6 +166,17 @@ export class DriveSession {
   cameraCut = false;
   /** Which camera the player is watching through (C cycles). UI state, not sim state. */
   cameraMode: CameraMode = loadCameraMode();
+  /**
+   * What the pit crew races on: the game's true state ('timing') or the vision pipeline
+   * ('cameras', sensor mode). UI state, not sim state; only used while perception is running.
+   */
+  crewSees: 'timing' | 'cameras' = 'cameras';
+  /** The perception layer, while the vision overlay is switched on. */
+  perception: Perception | null = null;
+  /** Scores sensor mode against the truth while perception runs. */
+  sensorScore = new SensorScore();
+  /** Extra key handler for UI that lives outside the session (the vision toggle). */
+  onUiKey: ((code: string) => void) | null = null;
   /** Dev/testing only: when set, replaces keyboard input (e.g. an AutoDriver autopilot). */
   controlOverride: (() => Controls) | null = null;
   /** The field, player first (car id = index). */
@@ -224,6 +238,7 @@ export class DriveSession {
       if (code === 'KeyR' && this.phase === 'racing') this.resetToTrack();
       if (code === 'KeyC') this.cycleCamera();
       if (code === 'KeyB') this.cycleBox();
+      this.onUiKey?.(code);
     };
   }
 
@@ -541,6 +556,22 @@ export class DriveSession {
       raceClock: this.phase === 'racing' || this.phase === 'finished' ? this.race.time - this.startTime : 0,
       pit: { request: this.boxRequest, phase: car.pit?.phase ?? null, stops: car.stops, closed: this.pitClosed },
     };
+  }
+
+  /**
+   * Who the sensor cameras might be looking at: the cars within three places of the player on
+   * the timing screen (public information), with their livery colours.
+   */
+  liveryCandidates(): LiveryCandidate[] {
+    const me = this.car.position;
+    return this.race.cars
+      .filter((c) => c.id !== 0 && !c.pit && Math.abs(c.position - me) <= 3)
+      .map((c) => ({ code: this.code(c.id), hex: this.teams[c.id]!.livery.primary }));
+  }
+
+  /** The corner nearest the player (own car telemetry: always known). */
+  cornerNow(): string {
+    return cornerNear(this.track, this.car.pos.s);
   }
 
   /** What the pit crew may know right now (built at 2 Hz by the tactical layer). */

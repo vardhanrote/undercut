@@ -1,7 +1,10 @@
+import { speedOf } from '@undercut/sim';
 import { basicLine } from '@/lib/tactical/basicEngineer';
 import { RadioGate, type RadioMessage } from '@/lib/tactical/radioGate';
 import { TriggerEngine, type TacticalEvent } from '@/lib/tactical/triggers';
 import type { TacticalView } from '@/lib/tactical/view';
+import { SENSOR_RANGE_M } from '@/lib/vision/sensors';
+import { sensorIncidents, sensorView } from '@/lib/vision/sensorView';
 import { planSpeech, rankVoice } from './voice';
 import type { RaceAudio } from './audio';
 import type { DriveSession } from './session';
@@ -59,6 +62,8 @@ function sessionId(): string {
  */
 export class RadioController {
   private readonly triggers = new TriggerEngine();
+  /** Oracle trigger engine run alongside sensor mode, to score how often the two agree. */
+  private readonly shadow = new TriggerEngine();
   private readonly gate = new RadioGate();
   private readonly id = sessionId();
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -101,8 +106,27 @@ export class RadioController {
     const incidents = s.drainIncidents();
     if (s.phase === 'ready' || s.phase === 'lights') return;
     if (s.phase === 'finished' && !incidents.some((i) => i.type === 'finish')) return;
-    const view = s.tacticalView();
-    for (const e of this.triggers.update(view, incidents, this.now())) this.handle(e, view);
+    const oracle = s.tacticalView();
+    const p = s.perception;
+    let view = oracle;
+    let events: TacticalEvent[];
+    if (p && p.snapshot.status === 'ready') {
+      // Sensor mode: the crew sees the race through the cameras (lib/vision/sensorView.ts).
+      const fresh = p.drainExcursions();
+      const speed = Math.max(15, speedOf(s.car.state));
+      const sensed = sensorView(oracle, p.snapshot, SENSOR_RANGE_M / speed);
+      const sensedIncidents = sensorIncidents(incidents, fresh, p.snapshot.excursions, s.cornerNow());
+      const cameras = s.crewSees === 'cameras';
+      // The active engine feeds the radio; the other runs alongside, for the agreement score.
+      const oracleEvents = cameras ? this.shadow.update(oracle, incidents, this.now()) : this.triggers.update(oracle, incidents, this.now());
+      const sensorEvents = cameras ? this.triggers.update(sensed, sensedIncidents, this.now()) : this.shadow.update(sensed, sensedIncidents, this.now());
+      s.sensorScore.update(oracle, sensed, oracleEvents, sensorEvents, this.now());
+      view = cameras ? sensed : oracle;
+      events = cameras ? sensorEvents : oracleEvents;
+    } else {
+      events = this.triggers.update(oracle, incidents, this.now());
+    }
+    for (const e of events) this.handle(e, view);
     if (this.state.boxCall && (s.car.pit || s.pitClosed)) this.set({ boxCall: null });
   }
 

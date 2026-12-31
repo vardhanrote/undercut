@@ -8,6 +8,8 @@ export type ColourToken =
   | 'graphite'
   | 'smoke'
   | 'signal'
+  | 'paper'
+  | 'tarmac'
   | 'red'
   | 'red-glow'
   | 'purple'

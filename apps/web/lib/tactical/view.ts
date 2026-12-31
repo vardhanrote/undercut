@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * What the pit crew is allowed to know about the race, built in the browser at 2 Hz and
  * sent with every event. Rival data here is what the timing screens show; in sensor mode
- * (Week 6) the gaps come from the vision pipeline instead of the sim.
+ * the car ahead and behind come from the vision pipeline instead (lib/vision/sensorView.ts).
  */
 export const CompoundSchema = z.enum(['soft', 'medium', 'hard']);
 
@@ -15,6 +15,8 @@ const NeighbourSchema = z.object({
   closingSPerLap: z.number(),
   compound: CompoundSchema,
   tyreLaps: z.number(),
+  /** Sensor mode: whether this came from the cameras or the timing screen (beyond camera range). */
+  source: z.enum(['camera', 'timing']).optional(),
 });
 
 export const FieldCarSchema = z.object({
