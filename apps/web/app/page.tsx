@@ -34,6 +34,8 @@ export default function Home() {
         <a href="/engineering" className="text-signal underline underline-offset-4 hover:text-red">How it works</a>
         {' · '}
         <a href="/lab" className="text-signal underline underline-offset-4 hover:text-red">Broadcast Lab</a>
+        {' · '}
+        <a href="/blog" className="text-signal underline underline-offset-4 hover:text-red">The write-up</a>
         <br />
         Circuit geometry and telemetry from OpenF1 and MultiViewer. UNDERCUT is an independent open-source
         project and is not affiliated with Formula 1 or the FIA.
