@@ -61,12 +61,12 @@ export function PerfMeter() {
     if (!new URLSearchParams(window.location.search).has('perf')) return () => delete w.__undercutPerf;
     const el = document.createElement('div');
     el.setAttribute('aria-hidden', 'true');
-    el.className = 'pointer-events-none fixed bottom-2 left-2 z-50 bg-tarmac/80 px-2 py-1 font-mono text-xs text-paper tabular';
+    el.className = 'pointer-events-none fixed left-1/2 top-3 z-50 -translate-x-1/2 whitespace-nowrap border-l-4 border-red bg-tarmac/90 px-3 py-1.5 font-mono text-base text-paper tabular';
     document.body.appendChild(el);
     overlay.current = el;
     const id = window.setInterval(() => {
       const s = stats();
-      el.textContent = `${s.fps.toFixed(0)} fps · p95 ${s.p95Ms.toFixed(1)} ms · >33ms ${s.over33} · ${s.drawCalls} calls · ${(s.triangles / 1000).toFixed(0)}k tris`;
+      el.textContent = `PERF  ${s.fps.toFixed(0)} fps · p95 ${s.p95Ms.toFixed(1)} ms · >33ms ${s.over33} · ${s.drawCalls} calls · ${(s.triangles / 1000).toFixed(0)}k tris`;
     }, 500);
     return () => {
       window.clearInterval(id);
