@@ -2,7 +2,7 @@
 
 Drive an original single-seater with your keyboard on circuits rebuilt from real F1 data, while a team of AI agents runs your pit wall: strategy, tyres and energy, rival prediction, coaching and stewarding, on team radio you can talk back to. The agents can see the race only through in-browser computer vision, like a real team that can't read the other cars' data.
 
-**Play it:** https://undercut-henna-five.vercel.app · **How it works:** [/engineering](https://undercut-henna-five.vercel.app/engineering) · **Write-up:** [/blog](https://undercut-henna-five.vercel.app/blog)
+**Play it:** https://undercut-henna-five.vercel.app · **Watch the film:** [76 s, Bahrain at night](https://github.com/vardhanrote/undercut/releases/download/v1.0/undercut-bahrain-night.mp4) · **How it works:** [/engineering](https://undercut-henna-five.vercel.app/engineering) · **Write-up:** [/blog](https://undercut-henna-five.vercel.app/blog)
 
 Everything runs on free tiers. No sign-in.
 

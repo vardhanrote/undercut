@@ -35,7 +35,7 @@ Making the simulator deterministic felt like a purist's choice at first. It paid
 
 1. **Evals.** An agent scenario is a race state plus a seed. The same scenario produces the same race every time, so a failing eval is a real regression, not noise.
 2. **What-If.** The debrief can pack the whole race world at the start of any lap and re-race it in a worker with one decision changed: pit a lap earlier, a different tyre, no stop. Only the decision differs, so "pitting on lap 4 would have finished P3, not P5" is an actual result, not a guess.
-3. **The film.** My laptop can't run the High preset live. But a race can be recorded and re-rendered frame by frame at 1080p on High, supersampled, with the AI Director choosing the highlights and cutting between broadcast cameras, then encoded to MP4 in the browser with WebCodecs. The showcase film was made that way, on the same 2015 laptop.
+3. **[The film](https://github.com/vardhanrote/undercut/releases/download/v1.0/undercut-bahrain-night.mp4).** My laptop can't run the High preset live. But a race can be recorded and re-rendered frame by frame at 1080p on High, supersampled, with the AI Director choosing the highlights and cutting between broadcast cameras, then encoded to MP4 in the browser with WebCodecs. The showcase film was made that way, on the same 2015 laptop.
 
 ## Evals checked in code, not by another model
 
@@ -73,4 +73,4 @@ Frame work went from a median of 10.4 ms to 8.6 ms, and the slowest 10% of frame
 
 I'd write the eval scenarios before the agents, not after. Every agent got better the week its scenarios were written, and the ones written last (the Steward) improved fastest because the checks made failures concrete. And I'd measure performance from week one on the slowest machine, not the fastest: the three big costs above were all cheap to fix and expensive to find late.
 
-**Try it:** https://undercut-henna-five.vercel.app. The code, the design document, the model cards and every eval are open source under AGPL-3.0.
+**Try it:** https://undercut-henna-five.vercel.app. **Watch the film:** [76 seconds at Bahrain by night](https://github.com/vardhanrote/undercut/releases/download/v1.0/undercut-bahrain-night.mp4), every frame rendered on that 2015 laptop. The code, the design document, the model cards and every eval are open source under AGPL-3.0.
