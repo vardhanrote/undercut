@@ -99,13 +99,29 @@ function Simulation({ session }: { session: DriveSession }) {
   return null;
 }
 
-export default function DriveScene({ session, quality, time }: { session: DriveSession; quality: Quality; time: TimeOfDay }) {
+export default function DriveScene({
+  session,
+  quality,
+  time,
+  frameloop = 'always',
+  onCreated,
+}: {
+  session: DriveSession;
+  quality: Quality;
+  time: TimeOfDay;
+  /** 'never': the caller steps frames with advance(seconds) (the cinematic renderer). */
+  frameloop?: 'always' | 'never';
+  onCreated?: (state: { gl: THREE.WebGLRenderer; scene: THREE.Scene; advance: (timestamp: number, runGlobalEffects?: boolean) => void }) => void;
+}) {
   const layout = useMemo(() => buildLayout(session.track, { quality, time }), [session, quality, time]);
   const S = layout.style;
   return (
     <Canvas
-      dpr={layout.quality === 'low' ? 0.75 : [0.85, 1]}
-      gl={{ antialias: layout.quality !== 'low', powerPreference: 'high-performance' }}
+      // The cinematic renderer supersamples (1.5x, scaled down when composited).
+      dpr={frameloop === 'never' ? 1.5 : layout.quality === 'low' ? 0.75 : [0.85, 1]}
+      gl={{ antialias: layout.quality !== 'low', powerPreference: 'high-performance', preserveDrawingBuffer: frameloop === 'never' }}
+      frameloop={frameloop}
+      onCreated={onCreated}
       camera={{ fov: 58, near: 0.5, far: 3500 }}
       style={{ position: 'absolute', inset: 0 }}
     >

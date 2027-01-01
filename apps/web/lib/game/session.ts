@@ -255,6 +255,7 @@ export class DriveSession {
     readonly trackId: TrackId,
     teamId: string = PLAYER_TEAM_ID,
     laps: number = DEFAULT_LAPS,
+    opts: { replayHz?: number } = {},
   ) {
     this.teams = buildField(teamId);
     this.track = new Track(TRACKS[trackId]);
@@ -281,7 +282,7 @@ export class DriveSession {
     this.referenceSpeed = buildSpeedProfile(this.track, this.race.cars[0]!.params);
     this.zones = cornerZones(this.track, this.referenceSpeed);
     this.lapRecorder = new LapRecorder(this.track.n, this.track.step);
-    this.recorder = new ReplayRecorder(this.race.cars.length);
+    this.recorder = new ReplayRecorder(this.race.cars.length, opts.replayHz);
     const ref = this.referenceSpeed;
     this.witness = new StewardWitness(this.race, this.track, this.teams.map((t, i) => (i === 0 ? 'YOU' : t.driver.code)), (s) => ref[this.track.indexAt(s)]!);
     this.prev = this.race.cars.map(({ state: s }) => ({ x: s.x, y: s.y, z: s.z, heading: s.heading }));

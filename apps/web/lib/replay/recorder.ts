@@ -34,7 +34,11 @@ export class ReplayRecorder {
   private next = 0;
   readonly events: ReplayEvent[] = [];
 
-  constructor(readonly carCount: number) {}
+  constructor(
+    readonly carCount: number,
+    /** Position samples a second (the cinematic renderer records at 60). */
+    readonly hz = REPLAY_HZ,
+  ) {}
 
   sample(race: Race, t: number) {
     for (const e of race.events) {
@@ -46,8 +50,8 @@ export class ReplayRecorder {
       else if (e.type === 'finish') this.events.push({ type: 'finish', t, car: e.car, position: e.position });
     }
     if (t < this.next) return;
-    // A fixed 10 Hz grid (sim steps don't land exactly on it); resync after a gap.
-    this.next = this.next + 1 / REPLAY_HZ < t ? t + 1 / REPLAY_HZ : this.next + 1 / REPLAY_HZ;
+    // A fixed grid (sim steps don't land exactly on it); resync after a gap.
+    this.next = this.next + 1 / this.hz < t ? t + 1 / this.hz : this.next + 1 / this.hz;
     const f = this.times.length;
     const per = this.carCount * STRIDE;
     if (f % CHUNK === 0) this.chunks.push(new Float32Array(CHUNK * per));
