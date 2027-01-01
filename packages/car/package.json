@@ -9,6 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "test:unit": "vitest run",
     "build:model": "node blender/run.mjs"
   },
   "dependencies": {

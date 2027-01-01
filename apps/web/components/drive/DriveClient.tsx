@@ -77,7 +77,7 @@ export function DriveClient({ trackId }: { trackId: TrackId }) {
   };
 
   return (
-    <main className="fixed inset-0 overflow-hidden bg-carbon">
+    <main className="fixed inset-0 overflow-hidden bg-carbon" data-quality={quality ?? undefined}>
       {session && quality && (
         <>
           {/* Remount the canvas on a preset change: antialiasing is fixed per WebGL context. */}

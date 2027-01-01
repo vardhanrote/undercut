@@ -39,7 +39,7 @@ UNDERCUT is a hosted web app. Visitors drive an original F1-style car with the k
 ## Testing and verification
 - TDD for `packages/sim`, `lib/tactical`, the Radio Gate and agent tools. Agent nodes are tested with a mock LLM (`lib/agents/testing/mockModel.ts`).
 - Before saying a UI change works: run the dev server, open it in the built-in browser, drive at least one lap, check the console for errors.
-- Performance target is the owner's laptop (Intel HD 5500, i3-5005U): 60 fps render on the "low" preset, ≥ 5 Hz perception. Don't merge changes that regress `pnpm --filter web bench`.
+- Performance target is the owner's laptop (Intel HD 5500, i3-5005U): 60 fps render on the "low" preset, ≥ 5 Hz perception. Don't merge changes that regress frame time: open `/drive/<track>?perf` on Low and read `window.__undercutPerf()` (keep the window in view; a hidden window throttles frames).
 
 ## Environment
 - Windows 11, PowerShell. Python via `uv` pinned to 3.12 (system Python 3.14 is too new for some ML libraries).

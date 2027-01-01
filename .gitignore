@@ -30,3 +30,6 @@ Thumbs.db
 # vision datasets (exported locally, uploaded to Kaggle)
 tools/vision-py/datasets/
 tools/vision-py/runs/
+
+# cinematic renders (large; hosted elsewhere)
+renders/
