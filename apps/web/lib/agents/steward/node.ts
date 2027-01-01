@@ -11,7 +11,9 @@ import { STEWARD_PROMPT_V2 } from './prompt';
 import { StewardOutputSchema } from './schema';
 
 /** Articles retrieved per incident. */
-export const TOP_K = 4;
+export /** Up to 6 rulings of up to 300 characters each: the default 512-token cap truncates the JSON. */
+const STEWARD_MAX_TOKENS = 1536;
+const TOP_K = 4;
 const EMBED_TIMEOUT_MS = 2500;
 
 export type RetrievalMethod = 'embeddings' | 'keywords';
@@ -75,7 +77,7 @@ export async function ruleOnIncidents(models: ModelGateway, incidents: Incident[
     const user = incidents
       .map((i, k) => [`Incident ${i.id}`, `Evidence: ${descriptions[k]}`, 'Articles:', ...shown[k]!.map((a) => `[${a.id}] ${a.title}: ${a.text} (penalties: ${a.penalties.join(', ') || 'none'})`)].join('\n'))
       .join('\n\n');
-    const r = await models.structured({ job: 'reasoning', schema: StewardOutputSchema, system: STEWARD_PROMPT_V2, user, timeoutMs: STRATEGY_TIMEOUT_MS, runName: 'steward', callbacks });
+    const r = await models.structured({ job: 'reasoning', schema: StewardOutputSchema, system: STEWARD_PROMPT_V2, user, timeoutMs: STRATEGY_TIMEOUT_MS, runName: 'steward', callbacks, maxTokens: STEWARD_MAX_TOKENS });
     const rulings = incidents.map((i, k): Ruling => {
       const m = r.value.rulings.find((x) => x.incidentId === i.id);
       const allowedIds = new Set(found[i.id]);
