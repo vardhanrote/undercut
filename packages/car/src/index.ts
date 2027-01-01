@@ -9,6 +9,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Livery } from '@undercut/data';
 import type { Compound } from '@undercut/sim';
+import { baseName, mergeRigid } from './merge';
+
+export { mergeRigid } from './merge';
 
 export type CarQuality = 'low' | 'medium' | 'high';
 
@@ -91,8 +94,6 @@ const FRONT_WING_HINGE = new THREE.Vector3(2.62, 0.14, 0);
 /** Per click: front wing pitch (rad), rear flap angle (rad), ride height (m). Exaggerated so the turntable shows it. */
 const POSE_PER_CLICK = { front: 0.022, rear: 0.045, ride: 0.008 };
 
-/** Strip the exporter's numeric suffixes (`wheel_fl_lod0.001` -> `wheel_fl`). */
-const baseName = (name: string) => name.replace(/_lod\d.*$/, '').replace(/\.\d+$/, '');
 
 const sharedLambert = new Map<string, THREE.Material>();
 
@@ -175,6 +176,12 @@ export class CarInstance {
         const n = baseName(c.name);
         if (!n.startsWith('steer_') && !n.startsWith('wheel_')) parts.body.push({ o: c, y: c.position.y });
       }
+      // One mesh per material per moving part: about 36 draw calls a car down to about 15.
+      // A rival's far level is one mesh per material: wheel spin and steering can't be seen there.
+      const far = !opts.hero && i === levels.length - 1;
+      const moving = (n: string) => !far && (n.startsWith('steer_') || n.startsWith('wheel_') || n === 'drs_pivot' || n === 'front_wing');
+      for (const m of mergeRigid(root, holder, moving))
+        parts.body.push({ o: m, y: m.position.y });
       this.parts.push(parts);
       this.group.addLevel(root, distances[i]);
     });

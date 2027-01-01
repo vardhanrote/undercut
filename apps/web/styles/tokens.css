@@ -44,3 +44,12 @@
   --dur-reveal: 600ms;
   --speed-cut: 12deg;
 }
+
+/*
+ * Low preset: no frosted glass over the 3D view. A backdrop blur re-blurs its area on every
+ * frame the canvas changes, which integrated graphics can't afford. Panels keep their
+ * translucent fill.
+ */
+[data-quality='low'] * {
+  backdrop-filter: none !important;
+}

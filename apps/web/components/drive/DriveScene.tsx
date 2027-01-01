@@ -11,6 +11,7 @@ import { DirectorCamera } from '@/lib/replay/camera';
 import type { DriveSession } from '@/lib/game/session';
 import { Cars } from './Cars';
 import { SensorCams } from './SensorCams';
+import { PerfMeter } from './PerfMeter';
 
 export function Venue({ session, layout }: { session: DriveSession; layout: Layout }) {
   const venue = useMemo(() => buildVenue(session.track, layout), [session, layout]);
@@ -35,14 +36,19 @@ export function Venue({ session, layout }: { session: DriveSession; layout: Layo
  */
 function DevFrameHook({ session }: { session: DriveSession }) {
   const advance = useThree((s) => s.advance);
+  const scene = useThree((s) => s.scene);
+  const gl = useThree((s) => s.gl);
+  const setDpr = useThree((s) => s.setDpr);
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') return;
     const w = window as unknown as {
       __undercutAdvance?: (frames: number) => void;
       __undercutAutopilot?: (on: boolean) => void;
       __undercutSession?: DriveSession;
+      __undercutThree?: { scene: THREE.Scene; gl: THREE.WebGLRenderer; setDpr: (dpr: number) => void };
     };
     w.__undercutSession = session;
+    w.__undercutThree = { scene, gl, setDpr };
     w.__undercutAutopilot = (on) => {
       const ai = new AutoDriver(session.track, session.car.params);
       session.controlOverride = on ? () => ai.control(session.car) : null;
@@ -56,8 +62,9 @@ function DevFrameHook({ session }: { session: DriveSession }) {
       delete w.__undercutAdvance;
       delete w.__undercutAutopilot;
       delete w.__undercutSession;
+      delete w.__undercutThree;
     };
-  }, [advance, session]);
+  }, [advance, session, scene, gl, setDpr]);
   return null;
 }
 
@@ -110,6 +117,7 @@ export default function DriveScene({ session, quality, time }: { session: DriveS
       <Cars session={session} quality={layout.quality} />
       <SensorCams session={session} />
       <DevFrameHook session={session} />
+      <PerfMeter />
     </Canvas>
   );
 }

@@ -7,6 +7,10 @@ import { buildSky, sunDirection } from './sky';
 import { buildTerrain, buildTrees } from './nature';
 import { buildStructures, type StartLightRig } from './structures';
 import { buildSurfaces, surfaceMaterials } from './surface';
+import { chunkStatic } from './chunk';
+
+/** Culling cell for the venue's circuit-wide meshes (m). */
+const CHUNK_M = 300;
 
 export type { StartLightRig } from './structures';
 export { SEG, SEG_CLASSES, SEG_STEP, segColour, buildSegmentationGround, type SegClass } from './segmentation';
@@ -45,6 +49,8 @@ export function buildVenue(track: Track, layout: Layout): Venue {
   group.add(...buildTrees(layout));
   const decals = buildSkids(track, layout);
   group.add(...buildAdBoards(track, layout), ...buildSausages(track, layout), ...decals);
+  // Let the camera skip scenery behind and beside it.
+  chunkStatic(group, CHUNK_M);
   // Static scenery never moves: skip per-frame matrix updates.
   group.traverse((o) => {
     o.matrixAutoUpdate = false;
