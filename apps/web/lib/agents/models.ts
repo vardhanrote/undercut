@@ -23,6 +23,8 @@ export interface StructuredCall<T> {
   /** Shown in traces, e.g. "strategist". */
   runName: string;
   callbacks?: Callbacks;
+  /** Output token cap when the job's default is too small (a long structured answer). */
+  maxTokens?: number;
 }
 
 export interface ModelGateway {
@@ -79,13 +81,13 @@ export interface StructuredModel {
     config: { name: string },
   ): { invoke(input: { role: string; content: string }[], options: { signal: AbortSignal; callbacks?: Callbacks; runName: string }): Promise<unknown> };
 }
-export type ModelFactory = (p: Provider, model: string, key: string, job: ModelJob) => StructuredModel;
+export type ModelFactory = (p: Provider, model: string, key: string, job: ModelJob, maxTokens?: number) => StructuredModel;
 
 // LangChain's overloaded generic withStructuredOutput doesn't narrow to StructuredModel, hence the cast.
-const realFactory: ModelFactory = (p, model, key, job): StructuredModel =>
+const realFactory: ModelFactory = (p, model, key, job, maxTokens = MAX_TOKENS[job]): StructuredModel =>
   (p === 'groq'
-    ? new ChatGroq({ apiKey: key, model, temperature: 0.3, maxRetries: 0, maxTokens: MAX_TOKENS[job], ...(model.startsWith('openai/gpt-oss') ? { reasoningEffort: 'low' as const } : {}) })
-    : new ChatGoogleGenerativeAI({ apiKey: key, model, temperature: 0.3, maxRetries: 0, maxOutputTokens: MAX_TOKENS[job] })) as BaseChatModel as unknown as StructuredModel;
+    ? new ChatGroq({ apiKey: key, model, temperature: 0.3, maxRetries: 0, maxTokens, ...(model.startsWith('openai/gpt-oss') ? { reasoningEffort: 'low' as const } : {}) })
+    : new ChatGoogleGenerativeAI({ apiKey: key, model, temperature: 0.3, maxRetries: 0, maxOutputTokens: maxTokens })) as BaseChatModel as unknown as StructuredModel;
 
 /** How long a model sits out after this error, in ms from now; 0 = not a quota error. */
 function benchFor(e: unknown, now: number): number {
@@ -134,7 +136,7 @@ export function createGateway(
           const left = deadline - Date.now();
           if (left < 250) throw lastError;
           try {
-            const runnable = factory(p, name, key, call.job).withStructuredOutput(call.schema, { name: call.runName });
+            const runnable = factory(p, name, key, call.job, call.maxTokens).withStructuredOutput(call.schema, { name: call.runName });
             const value = (await runnable.invoke(
               [
                 { role: 'system', content: call.system },
@@ -147,7 +149,7 @@ export function createGateway(
             lastError = e;
             const ms = benchFor(e, now());
             if (ms) bench.set(id, now() + ms);
-            if (process.env.UNDERCUT_DEBUG_MODELS) console.warn(`[models] ${call.runName} via ${id}${ms ? ` (benched ${Math.round(ms / 60000)} min)` : ''}: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
+            if (process.env.UNDERCUT_DEBUG_MODELS) console.warn(`[models] ${call.runName} via ${id}${ms ? ` (benched ${Math.round(ms / 60000)} min)` : ''}: ${String((e as Error)?.message ?? e).slice(0, 200)}${process.env.UNDERCUT_DEBUG_MODELS === 'full' ? `\n…${String((e as Error)?.message ?? e).slice(-300)}` : ''}`);
           }
         }
       }
