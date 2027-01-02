@@ -1,5 +1,6 @@
 'use client';
 
+import { timed } from '@/lib/perf/spans';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -77,7 +78,7 @@ function Simulation({ session }: { session: DriveSession }) {
   const wasGrid = useRef(false);
 
   useFrame((_, dt) => {
-    session.update(dt);
+    timed('sim', () => session.update(dt));
     const replay = session.replay;
     if (replay) {
       const shot = replay.shot;

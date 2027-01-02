@@ -1,4 +1,5 @@
 import { speedOf } from '@undercut/sim';
+import { timed } from '@/lib/perf/spans';
 import { coachingDue } from '@/lib/coach/corners';
 import { basicLine } from '@/lib/tactical/basicEngineer';
 import { RadioGate, type RadioMessage } from '@/lib/tactical/radioGate';
@@ -80,7 +81,7 @@ export class RadioController {
   constructor(private readonly session: DriveSession) {}
 
   start() {
-    this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.timer = setInterval(() => timed('radio', () => this.tick()), TICK_MS);
     this.speakTimer = setInterval(() => this.pump(), 200);
   }
 

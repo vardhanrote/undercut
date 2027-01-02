@@ -1,4 +1,5 @@
 import { RaceWorld } from './world';
+import { timedNotify } from '@/lib/perf/spans';
 import { packWorld, type WorldSnapshot } from '@/lib/whatif/pack';
 import { loadRaceSetup } from '@/lib/garage/saved';
 import { PLAYER_TEAM_ID, TRACKS, buildField, type Team, type TrackId } from '@undercut/data';
@@ -803,7 +804,7 @@ export class DriveSession {
   private publish(force = false) {
     if (!force && this.listeners.size === 0) return;
     this.snapshot = this.buildSnapshot();
-    this.listeners.forEach((l) => l());
+    timedNotify('hud', () => this.listeners.forEach((l) => l()));
   }
 
   subscribe = (listener: () => void) => {
